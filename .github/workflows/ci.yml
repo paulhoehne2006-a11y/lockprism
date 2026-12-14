@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Dogfood LockPrism CLI on repository lockfile
+        run: |
+          npm run cli -- audit package-lock.json \
+            --creator "ci@lockprism.dev" \
+            --out-sbom /tmp/lockprism.sbom.json \
+            --out-vex /tmp/lockprism.vex.json \
+            --json > /tmp/lockprism-audit.json
+          node -e "
+            const fs = require('node:fs');
+            const sbom = JSON.parse(fs.readFileSync('/tmp/lockprism.sbom.json', 'utf8'));
+            const vex = JSON.parse(fs.readFileSync('/tmp/lockprism.vex.json', 'utf8'));
+            const audit = JSON.parse(fs.readFileSync('/tmp/lockprism-audit.json', 'utf8'));
+            if (sbom.bomFormat !== 'CycloneDX' || sbom.specVersion !== '1.6') {
+              throw new Error('SBOM is not CycloneDX 1.6');
+            }
+            if ('vulnerabilities' in sbom !== false) {
+              throw new Error('SBOM violates BSI TR-03183-2 Section 8.1.14: vulnerabilities key present');
+            }
+            if (!Array.isArray(sbom.components) || sbom.components.length === 0) {
+              throw new Error('SBOM contains no components');
+            }
+            if (vex.bomFormat !== 'CycloneDX' || vex.specVersion !== '1.6' || !Array.isArray(vex.vulnerabilities)) {
+              throw new Error('VEX is not valid CycloneDX 1.6 VEX');
+            }
+            if (audit.packageCount !== sbom.components.length) {
+              throw new Error('Audit packageCount does not match SBOM component count');
+            }
+            console.log('Verified CycloneDX 1.6 SBOM/VEX:', {
+              components: sbom.components.length,
+              sbomHasVulnerabilitiesKey: 'vulnerabilities' in sbom,
+              vexEntries: vex.vulnerabilities.length,
+              bsiScore: audit.bsiAudit?.overallScore,
+            });
+          "
