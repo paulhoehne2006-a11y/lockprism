@@ -36,6 +36,10 @@ const UI_WEIGHTS: Record<string, number> = {
   R: 0.62,
 };
 
+function own<T>(table: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+}
+
 const SCOPE_VALUES = new Set(['U', 'C']);
 
 const CIA_WEIGHTS: Record<string, number> = {
@@ -106,7 +110,7 @@ export function calculateCvss31BaseScore(vector: string): Cvss31Result | undefin
     return undefined;
   }
 
-  const metrics: Record<string, string> = {};
+  const metrics: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const part of parts) {
     const colonIdx = part.indexOf(':');
     if (colonIdx <= 0 || colonIdx === part.length - 1 || part.indexOf(':', colonIdx + 1) !== -1) {
@@ -129,7 +133,7 @@ export function calculateCvss31BaseScore(vector: string): Cvss31Result | undefin
       key === 'A';
 
     if (!isBaseKey) {
-      const allowedOptional = OPTIONAL_METRIC_VALUES[key];
+      const allowedOptional = own(OPTIONAL_METRIC_VALUES, key);
       if (!allowedOptional || !allowedOptional.has(val)) {
         return undefined;
       }
@@ -164,13 +168,13 @@ export function calculateCvss31BaseScore(vector: string): Cvss31Result | undefin
     return undefined;
   }
 
-  const av = AV_WEIGHTS[avKey];
-  const ac = AC_WEIGHTS[acKey];
-  const pr = sKey === 'C' ? PR_WEIGHTS_CHANGED[prKey] : PR_WEIGHTS_UNCHANGED[prKey];
-  const ui = UI_WEIGHTS[uiKey];
-  const c = CIA_WEIGHTS[cKey];
-  const i = CIA_WEIGHTS[iKey];
-  const a = CIA_WEIGHTS[aKey];
+  const av = own(AV_WEIGHTS, avKey);
+  const ac = own(AC_WEIGHTS, acKey);
+  const pr = own(sKey === 'C' ? PR_WEIGHTS_CHANGED : PR_WEIGHTS_UNCHANGED, prKey);
+  const ui = own(UI_WEIGHTS, uiKey);
+  const c = own(CIA_WEIGHTS, cKey);
+  const i = own(CIA_WEIGHTS, iKey);
+  const a = own(CIA_WEIGHTS, aKey);
 
   if (
     av === undefined ||

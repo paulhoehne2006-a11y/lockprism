@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: 'npm'
@@ -35,7 +35,7 @@ jobs:
 
       - name: Dogfood LockPrism CLI on repository lockfile
         run: |
-          npm run cli -- audit package-lock.json \
+          npm run --silent cli -- audit package-lock.json \
             --creator "ci@lockprism.dev" \
             --out-sbom /tmp/lockprism.sbom.json \
             --out-vex /tmp/lockprism.vex.json \

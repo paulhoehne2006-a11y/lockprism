@@ -37,6 +37,7 @@ export interface CliJsonReport {
   cyclesDetected: string[][];
   bsiAudit: BsiAuditReport;
   osvScanned: boolean;
+  osvWarnings: string[];
   vulnerabilities: VulnerabilityFinding[];
   thresholdExceeded: boolean;
   outSbomPath: string | null;
@@ -62,7 +63,7 @@ const FAIL_ON_RANK: Record<FailOnSeverity, number> = {
 const HELP_TEXT = `LockPrism CLI — Local-First Supply Chain & BSI TR-03183-2 SBOM/VEX Auditor
 
 Usage:
-  npm run cli -- audit <lockfile> [options]
+  npm run --silent cli -- audit <lockfile> [options]
 
 Commands:
   audit <lockfile>        Parse lockfile, compute supply chain metrics, audit BSI compliance,
@@ -71,7 +72,7 @@ Commands:
 Options:
   --osv                   Opt-in live vulnerability scan against https://api.osv.dev
                           (zero network calls are made when omitted)
-  --fail-on <level>       Exit with code 1 if any finding has severity >= <level>
+  --fail-on <level>       Exit with code 1 if any finding has severity >= <level> (requires --osv)
                           Allowed values: critical, high, medium, low
   --creator <email|url>   SBOM creator email or URI for BSI TR-03183-2 Section 5.2.1
   --out-sbom <path>       Write CycloneDX 1.6 SBOM JSON (strictly without vulnerabilities)
@@ -129,7 +130,9 @@ function formatTerminalReport(
     lines.push('Status         : Skipped (pass --osv for opt-in live lookup against https://api.osv.dev)');
   } else if (report.vulnerabilities.length === 0) {
     lines.push('Status         : 0 vulnerabilities found across queried PURLs');
+    for (const w of report.osvWarnings) lines.push(`Warning        : ${w}`);
   } else {
+    for (const w of report.osvWarnings) lines.push(`Warning        : ${w}`);
     const counts: Record<SeverityLevel, number> = {
       CRITICAL: 0,
       HIGH: 0,
@@ -273,6 +276,13 @@ export async function runCli(argv: string[], io?: CliIo): Promise<number> {
     }
   }
 
+  if (failOn && !values.osv) {
+    stderr(
+      'Error: --fail-on requires --osv. Without a vulnerability scan the gate cannot be evaluated, so it is not reported as passing.\n',
+    );
+    return 2;
+  }
+
   const rawOutSbom = values['out-sbom'];
   if (rawOutSbom !== undefined && rawOutSbom.trim().length === 0) {
     stderr('Error: --out-sbom path cannot be empty.\n');
@@ -315,6 +325,7 @@ export async function runCli(argv: string[], io?: CliIo): Promise<number> {
 
   const osvScanned = Boolean(values.osv);
   let findings: VulnerabilityFinding[] = [];
+  let osvWarnings: string[] = [];
 
   if (osvScanned) {
     try {
@@ -323,6 +334,10 @@ export async function runCli(argv: string[], io?: CliIo): Promise<number> {
         io?.fetchImpl ? { fetchImpl: io.fetchImpl } : undefined,
       );
       findings = scanResult.findings;
+      osvWarnings = scanResult.warnings;
+      for (const warning of osvWarnings) {
+        stderr(`Warning: ${warning}\n`);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       stderr(`Error during OSV.dev vulnerability scan: ${msg}\n`);
@@ -330,12 +345,14 @@ export async function runCli(argv: string[], io?: CliIo): Promise<number> {
     }
   }
 
+  const sbomSerialNumber = `urn:uuid:${globalThis.crypto.randomUUID()}`;
   let outSbomPath: string | null = null;
   if (rawOutSbom !== undefined) {
     try {
       const sbom = exportCycloneDxSbom(graph, {
         ...(creator ? { creator } : {}),
         timestampUtc,
+        serialNumber: sbomSerialNumber,
       });
       outSbomPath = writeFormattedJson(rawOutSbom, sbom);
     } catch (err) {
@@ -351,6 +368,7 @@ export async function runCli(argv: string[], io?: CliIo): Promise<number> {
       const vex = exportCycloneDxVex(graph, findings, {
         ...(creator ? { creator } : {}),
         timestampUtc,
+        sbomSerialNumber,
       });
       outVexPath = writeFormattedJson(rawOutVex, vex);
     } catch (err) {
@@ -377,6 +395,7 @@ export async function runCli(argv: string[], io?: CliIo): Promise<number> {
     cyclesDetected: metrics.cyclesDetected,
     bsiAudit,
     osvScanned,
+    osvWarnings,
     vulnerabilities: findings,
     thresholdExceeded,
     outSbomPath,

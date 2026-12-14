@@ -3,21 +3,21 @@ import type {
   BsiCheckItem,
   BsiCheckStatus,
   DependencyGraph,
-  PackageNode,
 } from '../types';
+import { bsiArchiveValue } from './cyclonedxExporter';
+import { hasValidSha512 } from './hashes';
+import { isSpdxLicenseValue } from './spdx';
 
 export interface BsiAuditOptions {
   creator?: string;
   timestampUtc?: string;
 }
 
-function hasValidSha512(node: PackageNode): boolean {
-  const val = node.integritySha512?.trim();
-  if (!val) return false;
-  if (val.startsWith('sha512-') && val.length > 'sha512-'.length) {
-    return true;
-  }
-  return /^[a-fA-F0-9]{128}$/.test(val);
+const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const URI_RE = /^(https?:\/\/[^\s]+|urn:[^\s]+)$/i;
+
+function isEmailOrUri(value: string): boolean {
+  return EMAIL_RE.test(value) || URI_RE.test(value);
 }
 
 function deriveStatus(covered: number, total: number): BsiCheckStatus {
@@ -42,6 +42,7 @@ export function auditBsiCompliance(
 ): BsiAuditReport {
   const creatorValue = options?.creator?.trim();
   const sbomCreatorConfigured = Boolean(creatorValue && creatorValue.length > 0);
+  const sbomCreatorWellFormed = Boolean(creatorValue && isEmailOrUri(creatorValue));
   const generatedAtUtc = options?.timestampUtc?.trim() || new Date().toISOString();
 
   const nodes = graph.nodes;
@@ -54,13 +55,15 @@ export function auditBsiCompliance(
     bsiSection: '5.2.1',
     label: 'SBOM Creator (Email or URI)',
     category: 'sbom-metadata',
-    status: sbomCreatorConfigured ? 'pass' : 'gap',
-    coveredCount: sbomCreatorConfigured ? 1 : 0,
+    status: sbomCreatorWellFormed ? 'pass' : sbomCreatorConfigured ? 'partial' : 'gap',
+    coveredCount: sbomCreatorWellFormed ? 1 : 0,
     totalCount: 1,
-    coveragePercent: sbomCreatorConfigured ? 100 : 0,
-    details: sbomCreatorConfigured
+    coveragePercent: sbomCreatorWellFormed ? 100 : sbomCreatorConfigured ? 50 : 0,
+    details: sbomCreatorWellFormed
       ? `SBOM creator configured as "${creatorValue}".`
-      : 'BSI TR-03183-2 Section 5.2.1 requires an SBOM creator (email or URI). Lockfiles do not identify the SBOM author; configure this field before export.',
+      : sbomCreatorConfigured
+        ? `SBOM creator "${creatorValue}" is set but is neither an email address nor a URI as BSI TR-03183-2 Section 5.2.1 requires.`
+        : 'BSI TR-03183-2 Section 5.2.1 requires an SBOM creator (email or URI). Lockfiles do not identify the SBOM author; configure this field before export.',
   });
 
   checks.push({
@@ -187,7 +190,10 @@ export function auditBsiCompliance(
   });
 
   // 4. Component Additional / Recommended Fields (Sections 5.2.3 & 5.2.4)
-  const licenseCovered = nodes.filter((n) => Boolean(n.license?.trim())).length;
+  const licenseCovered = nodes.filter((n) => isSpdxLicenseValue(n.license ?? '')).length;
+  const licenseNonSpdx = nodes.filter(
+    (n) => Boolean(n.license?.trim()) && !isSpdxLicenseValue(n.license ?? ''),
+  ).length;
   checks.push({
     id: 'bsi-component-license',
     bsiSection: '5.2.3',
@@ -202,7 +208,7 @@ export function auditBsiCompliance(
         ? 'No dependency components parsed.'
         : licenseCovered === totalNodes
           ? `All ${totalNodes} components specify a license expression.`
-          : `${licenseCovered} of ${totalNodes} components have license metadata. Lockfiles (${graph.format}) frequently omit SPDX licenses unless enriched via opt-in deps.dev lookup.`,
+          : `${licenseCovered} of ${totalNodes} components have a valid SPDX license expression${licenseNonSpdx > 0 ? ` (${licenseNonSpdx} carry non-SPDX free-text license strings that are exported as license names, not SPDX expressions)` : ''}. Lockfiles (${graph.format}) frequently omit SPDX licenses unless enriched via opt-in deps.dev lookup.`,
   });
 
   const creatorCovered = nodes.filter((n) => Boolean(n.creator?.trim())).length;
@@ -223,19 +229,20 @@ export function auditBsiCompliance(
           : `${creatorCovered} of ${totalNodes} components include creator/supplier metadata. Standard lockfiles (${graph.format}) do not record upstream package creators or suppliers.`,
   });
 
+  const archiveCovered = nodes.filter((n) => bsiArchiveValue(n) !== undefined).length;
   checks.push({
     id: 'bsi-component-properties',
     bsiSection: '5.2.4',
     label: 'BSI Component Properties (bsi:component:*)',
     category: 'component-additional',
-    status: totalNodes > 0 ? 'pass' : 'gap',
-    coveredCount: totalNodes,
+    status: totalNodes > 0 && archiveCovered > 0 ? 'partial' : 'gap',
+    coveredCount: archiveCovered,
     totalCount: totalNodes,
-    coveragePercent: totalNodes > 0 ? 100 : 0,
+    coveragePercent: computeCoveragePercent(archiveCovered, totalNodes * 3),
     details:
       totalNodes === 0
         ? 'No dependency components parsed.'
-        : `CycloneDX 1.6 exporter emits bsi:component:executable, bsi:component:archive, bsi:component:structured, and bsi:component:filename (where known) for all ${totalNodes} components.`,
+        : `bsi:component:archive and bsi:component:filename are derived for ${archiveCovered} of ${totalNodes} components. bsi:component:executable and bsi:component:structured cannot be determined from lockfile data and are intentionally not emitted rather than guessed.`,
   });
 
   const passedChecks = checks.filter((c) => c.status === 'pass').length;
@@ -243,10 +250,14 @@ export function auditBsiCompliance(
   const gapChecks = checks.filter((c) => c.status === 'gap').length;
   const totalChecks = checks.length;
 
+  // Self-attested architecture/timestamp checks always pass by construction; they are listed but
+  // excluded from the score so they cannot inflate compliance of the actual lockfile data.
+  const SELF_ATTESTED = new Set(['bsi-sbom-timestamp', 'bsi-vex-separation']);
+  const scored = checks.filter((c) => !SELF_ATTESTED.has(c.id));
   const overallScore =
-    totalChecks === 0
+    scored.length === 0
       ? 0
-      : Math.round(checks.reduce((sum, c) => sum + c.coveragePercent, 0) / totalChecks);
+      : Math.round(scored.reduce((sum, c) => sum + c.coveragePercent, 0) / scored.length);
 
   const complianceNotes: string[] = [];
 
@@ -272,9 +283,15 @@ export function auditBsiCompliance(
     );
   }
 
+  if (totalNodes > 0) {
+    complianceNotes.push(
+      'BSI component properties: bsi:component:executable and bsi:component:structured are not derivable from lockfiles and are omitted from the SBOM; supply them from build metadata before distribution.'
+    );
+  }
+
   if (licenseCovered < totalNodes) {
     complianceNotes.push(
-      `SPDX License Coverage: ${licenseCovered} of ${totalNodes} components include license metadata in the lockfile.`
+      `SPDX License Coverage: ${licenseCovered} of ${totalNodes} components include a valid SPDX license expression.`
     );
   }
 

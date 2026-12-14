@@ -4,12 +4,9 @@ import type {
   PackageNode,
   VulnerabilityFinding,
 } from '../types';
-
-const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const BASE64_LOOKUP = new Int16Array(128).fill(-1);
-for (let i = 0; i < BASE64_ALPHABET.length; i++) {
-  BASE64_LOOKUP[BASE64_ALPHABET.charCodeAt(i)] = i;
-}
+import { attributionForId } from '../security/osvClient';
+import { parseHashes } from './hashes';
+import { isSpdxExpressionSyntax, splitSpdxIdList } from './spdx';
 
 function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -32,110 +29,6 @@ function generateUrnUuid(): string {
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return `urn:uuid:${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-/**
- * Pure TypeScript Base64-to-lowercase-hex decoder (works identically in Browser Web Workers & Node CLI).
- * Returns `undefined` if the input is not valid Base64 or does not match `expectedBytes` (if specified).
- */
-function base64ToHex(input: string, expectedBytes?: number): string | undefined {
-  const clean = input.trim().replace(/-/g, '+').replace(/_/g, '/');
-  if (clean.length === 0 || clean.length % 4 === 1) {
-    return undefined;
-  }
-
-  let padLen = 0;
-  if (clean.endsWith('==')) padLen = 2;
-  else if (clean.endsWith('=')) padLen = 1;
-
-  const padded =
-    clean.length % 4 === 0 ? clean : clean + '='.repeat(4 - (clean.length % 4));
-  const effectivePad =
-    padded.endsWith('==') ? 2 : padded.endsWith('=') ? 1 : padLen;
-  const byteLength = (padded.length / 4) * 3 - effectivePad;
-
-  if (expectedBytes !== undefined && byteLength !== expectedBytes) {
-    return undefined;
-  }
-
-  const out: string[] = [];
-  for (let i = 0; i < padded.length; i += 4) {
-    const c0 = padded.charCodeAt(i);
-    const c1 = padded.charCodeAt(i + 1);
-    const c2 = padded.charCodeAt(i + 2);
-    const c3 = padded.charCodeAt(i + 3);
-
-    if (c0 >= 128 || c1 >= 128 || c2 >= 128 || c3 >= 128) return undefined;
-    const v0 = BASE64_LOOKUP[c0]!;
-    const v1 = BASE64_LOOKUP[c1]!;
-    const v2 = padded[i + 2] === '=' ? 0 : BASE64_LOOKUP[c2]!;
-    const v3 = padded[i + 3] === '=' ? 0 : BASE64_LOOKUP[c3]!;
-
-    if (v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0) {
-      return undefined;
-    }
-
-    const triple = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
-    out.push(((triple >> 16) & 0xff).toString(16).padStart(2, '0'));
-    if (padded[i + 2] !== '=') {
-      out.push(((triple >> 8) & 0xff).toString(16).padStart(2, '0'));
-    }
-    if (padded[i + 3] !== '=') {
-      out.push((triple & 0xff).toString(16).padStart(2, '0'));
-    }
-  }
-
-  const hex = out.join('');
-  if (expectedBytes !== undefined && hex.length !== expectedBytes * 2) {
-    return undefined;
-  }
-  return hex;
-}
-
-interface CycloneDxHash {
-  alg: 'SHA-512' | 'SHA-256' | 'SHA-1';
-  content: string;
-}
-
-function parseHashes(node: PackageNode): CycloneDxHash[] {
-  const hashes: CycloneDxHash[] = [];
-
-  if (node.integritySha512) {
-    const raw = node.integritySha512.trim();
-    if (raw.startsWith('sha512-')) {
-      const hex = base64ToHex(raw.slice('sha512-'.length), 64);
-      if (hex) {
-        hashes.push({ alg: 'SHA-512', content: hex });
-      }
-    } else if (/^[a-fA-F0-9]{128}$/.test(raw)) {
-      hashes.push({ alg: 'SHA-512', content: raw.toLowerCase() });
-    }
-  }
-
-  if (node.checksumOther) {
-    const raw = node.checksumOther.trim();
-    if (raw.startsWith('sha256-')) {
-      const hex = base64ToHex(raw.slice('sha256-'.length), 32);
-      if (hex) {
-        hashes.push({ alg: 'SHA-256', content: hex });
-      }
-    } else if (/^sha256:[a-fA-F0-9]{64}$/i.test(raw)) {
-      hashes.push({ alg: 'SHA-256', content: raw.slice('sha256:'.length).toLowerCase() });
-    } else if (/^[a-fA-F0-9]{64}$/.test(raw)) {
-      hashes.push({ alg: 'SHA-256', content: raw.toLowerCase() });
-    } else if (raw.startsWith('sha1-')) {
-      const hex = base64ToHex(raw.slice('sha1-'.length), 20);
-      if (hex) {
-        hashes.push({ alg: 'SHA-1', content: hex });
-      }
-    } else if (/^sha1:[a-fA-F0-9]{40}$/i.test(raw)) {
-      hashes.push({ alg: 'SHA-1', content: raw.slice('sha1:'.length).toLowerCase() });
-    } else if (/^[a-fA-F0-9]{40}$/.test(raw)) {
-      hashes.push({ alg: 'SHA-1', content: raw.toLowerCase() });
-    }
-  }
-
-  return hashes;
 }
 
 function buildRootBomRef(graph: DependencyGraph): string {
@@ -176,6 +69,31 @@ function buildMetadata(
   return metadata;
 }
 
+/** `archive` when a distribution archive URL is known, `no archive` for local packages, else undeterminable. */
+export function bsiArchiveValue(node: PackageNode): 'archive' | 'no archive' | undefined {
+  if (node.isLocal) return 'no archive';
+  if (node.resolvedUrl?.trim() || node.filename?.trim()) return 'archive';
+  return undefined;
+}
+
+/**
+ * Maps a lockfile / deps.dev license string to CycloneDX `licenses[]`:
+ * SPDX expression -> `{ expression }`; comma list of SPDX ids -> one `{ license: { id } }` each;
+ * anything else (e.g. `SEE LICENSE IN ...`) -> `{ license: { name } }` instead of a fake SPDX expression.
+ */
+export function buildLicenses(raw: string | undefined): Array<Record<string, unknown>> | undefined {
+  const value = raw?.trim();
+  if (!value) return undefined;
+  if (isSpdxExpressionSyntax(value)) {
+    return [{ expression: value }];
+  }
+  const ids = splitSpdxIdList(value);
+  if (ids) {
+    return ids.map((id) => ({ license: { id } }));
+  }
+  return [{ license: { name: value } }];
+}
+
 /**
  * Builds the deterministic CycloneDX `bom-ref` for a `PackageNode`.
  */
@@ -214,8 +132,9 @@ export function exportCycloneDxSbom(
       component['hashes'] = hashes;
     }
 
-    if (node.license?.trim()) {
-      component['licenses'] = [{ expression: node.license.trim() }];
+    const licenses = buildLicenses(node.license);
+    if (licenses) {
+      component['licenses'] = licenses;
     }
 
     const externalReferences: Array<{ type: string; url: string }> = [];
@@ -229,15 +148,20 @@ export function exportCycloneDxSbom(
       component['externalReferences'] = externalReferences;
     }
 
-    const properties: Array<{ name: string; value: string }> = [
-      { name: 'bsi:component:executable', value: 'no' },
-      { name: 'bsi:component:archive', value: node.isLocal ? 'no' : 'yes' },
-      { name: 'bsi:component:structured', value: 'yes' },
-    ];
+    // Only properties derivable from the lockfile are emitted. `bsi:component:executable` and
+    // `bsi:component:structured` cannot be determined from lockfile data and are never fabricated;
+    // the BSI auditor reports them as a gap.
+    const properties: Array<{ name: string; value: string }> = [];
+    const archiveValue = bsiArchiveValue(node);
+    if (archiveValue) {
+      properties.push({ name: 'bsi:component:archive', value: archiveValue });
+    }
     if (node.filename?.trim()) {
       properties.push({ name: 'bsi:component:filename', value: node.filename.trim() });
     }
-    component['properties'] = properties;
+    if (properties.length > 0) {
+      component['properties'] = properties;
+    }
 
     return component;
   });
@@ -287,9 +211,21 @@ export function exportCycloneDxSbom(
 export function exportCycloneDxVex(
   graph: DependencyGraph,
   findings: VulnerabilityFinding[],
-  options?: CycloneDxExportOptions
+  options?: CycloneDxExportOptions & {
+    /** serialNumber of the SBOM the VEX refers to; enables resolvable BOM-Link `affects[].ref` values. */
+    sbomSerialNumber?: string;
+    /** version of that SBOM (defaults to 1). */
+    sbomVersion?: number;
+  }
 ): Record<string, unknown> {
   const serialNumber = options?.serialNumber?.trim() || generateUrnUuid();
+
+  const sbomSerial = options?.sbomSerialNumber?.trim();
+  const sbomVersion = options?.sbomVersion ?? 1;
+  const toAffectsRef = (bomRef: string): string =>
+    sbomSerial
+      ? `urn:cdx:${sbomSerial.replace(/^urn:uuid:/i, '')}/${sbomVersion}#${encodeURIComponent(bomRef)}`
+      : bomRef;
 
   const vulnerabilities = findings.map((finding) => {
     const rating: Record<string, unknown> = {
@@ -318,7 +254,7 @@ export function exportCycloneDxVex(
       },
       affects: [
         {
-          ref: finding.packagePurl,
+          ref: toAffectsRef(finding.packagePurl),
         },
       ],
     };
@@ -327,7 +263,7 @@ export function exportCycloneDxVex(
       entry['references'] = finding.aliases.map((alias) => ({
         id: alias,
         source: {
-          name: finding.sourceAttribution,
+          name: attributionForId(alias),
         },
       }));
     }

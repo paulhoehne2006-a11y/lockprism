@@ -23,7 +23,7 @@ LockPrism queries `https://api.osv.dev` directly from the user's browser or CLI 
 ## Consequences
 
 - **Positive:** Scales cleanly past 1,000+ dependencies without exceeding OSV batch limits or browser socket limits; eliminates inflated duplicate counts from multi-database advisory mirrors; prevents misleading remediation versions from sibling packages.
-- **Trade-offs:** Paginated `querybatch` responses (`next_page_token` on a single package with unusually many advisories) emit a warning rather than looping indefinitely; two-phase fetching requires `1 + U` HTTP requests (1 batch request per 1,000 PURLs plus 1 GET per unique vulnerability ID).
+- **Trade-offs:** `next_page_token` pages are followed up to a cap (default 10 pages per package) and a warning is emitted if the cap is hit; HTTP 429/5xx/network errors are retried with bounded backoff (honouring `Retry-After`), and the first unrecoverable detail failure aborts the remaining workers; malformed or short `querybatch` responses add a "NOT checked" warning instead of silently reporting zero findings; local and git/non-registry packages are never sent to OSV; two-phase fetching requires `1 + U` HTTP requests (1 batch request per 1,000 PURLs plus 1 GET per unique vulnerability ID).
 
 ## References
 

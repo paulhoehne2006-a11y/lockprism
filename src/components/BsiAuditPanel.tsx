@@ -40,8 +40,9 @@ export function BsiAuditPanel({
   const previewDocs = useMemo(() => {
     if (!showSeparationPreview) return null;
     const creator = sbomCreator.trim() || undefined;
-    const sbom = exportCycloneDxSbom(graph, { creator });
-    const vex = exportCycloneDxVex(graph, findings, { creator });
+    const serialNumber = `urn:uuid:${crypto.randomUUID()}`;
+    const sbom = exportCycloneDxSbom(graph, { creator, serialNumber });
+    const vex = exportCycloneDxVex(graph, findings, { creator, sbomSerialNumber: serialNumber });
 
     const sbomComponents = Array.isArray(sbom.components)
       ? sbom.components.slice(0, 2)

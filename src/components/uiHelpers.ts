@@ -139,3 +139,13 @@ export function sanitizeFilenameSegment(raw: string): string {
     .replace(/[^a-zA-Z0-9._-]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'lockprism';
 }
+
+/** Returns the URL only for http(s); anything else (javascript:, data:, ...) becomes an inert `#`. */
+export function safeHttpUrl(raw: string): string {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '#';
+  } catch {
+    return '#';
+  }
+}

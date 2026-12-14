@@ -82,7 +82,9 @@ function extractSpdxLicense(rawLicenses: unknown): string | undefined {
 
   if (valid.length === 0) return undefined;
   if (valid.length === 1) return valid[0];
-  return valid.join(' AND ');
+  // Comma list, NOT an SPDX operator: deps.dev lists identifiers without saying whether they are
+  // alternatives (OR) or cumulative (AND). The CycloneDX exporter emits them as separate license entries.
+  return valid.join(', ');
 }
 
 function extractRepositoryUrl(rawLinks: unknown): string | undefined {

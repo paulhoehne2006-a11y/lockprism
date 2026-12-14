@@ -11,6 +11,13 @@ import { DEMO_NPM_VULNERABLE_LOCKFILE } from '../src/fixtures/demoNpmVulnerable'
 import { DEMO_CARGO_LOCKFILE } from '../src/fixtures/demoCargo';
 import type { VulnerabilityFinding } from '../src/core/types';
 
+function matchingNodeForProps(
+  nodes: Array<{ id: string; resolvedUrl?: string }>,
+  ref: string,
+): { id: string; resolvedUrl?: string } | undefined {
+  return nodes.find((n) => n.id === ref);
+}
+
 interface CycloneDxProperty {
   name: string;
   value: string;
@@ -64,9 +71,12 @@ describe('CycloneDX 1.6 SBOM & VEX exporter (BSI TR-03183-2 Section 8.1.14)', ()
     // Every component has required bsi:component:* properties
     for (const component of components ?? []) {
       const props = new Map((component.properties ?? []).map((p) => [p.name, p.value]));
-      expect(props.get('bsi:component:executable')).toBeDefined();
-      expect(props.get('bsi:component:archive')).toBeDefined();
-      expect(props.get('bsi:component:structured')).toBeDefined();
+      // executable / structured are NOT derivable from a lockfile and must never be fabricated
+      expect(props.has('bsi:component:executable')).toBe(false);
+      expect(props.has('bsi:component:structured')).toBe(false);
+      if (matchingNodeForProps(graph.nodes, component['bom-ref'])?.resolvedUrl) {
+        expect(props.get('bsi:component:archive')).toBe('archive');
+      }
 
       const matchingNode = graph.nodes.find((n) => buildComponentBomRef(n) === component['bom-ref']);
       expect(matchingNode).toBeDefined();

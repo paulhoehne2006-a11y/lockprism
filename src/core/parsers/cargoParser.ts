@@ -177,7 +177,12 @@ export function parseCargoLockfile(content: string, sourceLabel?: string): Depen
       dependencies,
     };
 
-    if (!byPurl.has(purl)) {
+    const duplicate = byPurl.get(purl);
+    if (duplicate) {
+      parseWarnings.push(
+        `Cargo.lock lists ${name}@${version} more than once with different sources (${duplicate.source ?? 'local path'} and ${source ?? 'local path'}); only the first entry is represented because both share the same Package URL.`,
+      );
+    } else {
       byPurl.set(purl, pkg);
       packages.push(pkg);
       const list = byName.get(name);

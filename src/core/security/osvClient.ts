@@ -5,6 +5,7 @@ import type {
   SeverityLevel,
   VulnerabilityFinding,
 } from '../types';
+import { compareSemver } from '../graph/semver';
 import { calculateCvss31BaseScore } from './cvss31';
 
 export interface OsvScanOptions {
@@ -13,6 +14,14 @@ export interface OsvScanOptions {
   onProgress?: (progress: OsvScanProgress) => void;
   batchSize?: number;
   maxConcurrency?: number;
+  /** Max retries for HTTP 429/5xx/network errors (default 3). */
+  maxRetries?: number;
+  /** Base for exponential backoff when no Retry-After header is sent (default 500 ms). */
+  retryBaseDelayMs?: number;
+  /** Upper bound for any single retry wait, including Retry-After (default 30 000 ms). */
+  maxRetryDelayMs?: number;
+  /** Max `next_page_token` pages followed per package (default 10). */
+  maxPages?: number;
 }
 
 interface OsvQueryBatchResponse {
@@ -113,7 +122,7 @@ function pickCanonicalId(ids: Iterable<string>): string {
   return sorted[0] ?? '';
 }
 
-function attributionForId(id: string): string {
+export function attributionForId(id: string): string {
   if (id.startsWith('GHSA-')) return 'GitHub Security Advisory (GHSA)';
   if (id.startsWith('RUSTSEC-')) return 'RustSec Advisory Database';
   if (id.startsWith('CVE-')) return 'NVD / CVE';
@@ -214,19 +223,25 @@ function extractFixedVersions(records: OsvVulnerabilityRecord[], node: PackageNo
         continue;
       }
       for (const range of affected.ranges ?? []) {
+        // GIT ranges carry commit SHAs, not installable versions.
+        if (!range.type || !FIXED_RANGE_TYPES.has(range.type.toUpperCase())) {
+          continue;
+        }
         for (const event of range.events ?? []) {
           if (typeof event.fixed === 'string') {
             const trimmed = event.fixed.trim();
-            if (trimmed.length > 0) {
-              fixedSet.add(trimmed);
-            }
+            if (trimmed.length === 0) continue;
+            // A fix at or below the installed version is not an upgrade target.
+            const vsInstalled = compareSemver(trimmed, node.version);
+            if (vsInstalled !== null && vsInstalled <= 0) continue;
+            fixedSet.add(trimmed);
           }
         }
       }
     }
   }
 
-  return Array.from(fixedSet).sort(compareStrings);
+  return Array.from(fixedSet).sort((a, b) => compareSemver(a, b) ?? compareStrings(a, b));
 }
 
 function extractSourceUrl(records: OsvVulnerabilityRecord[], canonicalId: string): string {
@@ -263,6 +278,88 @@ function extractSummary(records: OsvVulnerabilityRecord[], canonicalId: string, 
     }
   }
   return `Vulnerability ${canonicalId} affecting ${node.name}@${node.version}`;
+}
+
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const FIXED_RANGE_TYPES = new Set(['SEMVER', 'ECOSYSTEM']);
+
+function isAbortLike(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
+function parseRetryAfterMs(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const secs = Number(header);
+  if (Number.isFinite(secs) && secs >= 0) return secs * 1000;
+  const date = Date.parse(header);
+  if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
+  return undefined;
+}
+
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
+    if (ms <= 0) {
+      resolve();
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(createAbortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+interface RetryContext {
+  fetchFn: typeof fetch;
+  signal?: AbortSignal;
+  maxRetries: number;
+  retryBaseDelayMs: number;
+  maxRetryDelayMs: number;
+}
+
+/** fetch with bounded retry on HTTP 429/5xx and network errors; honours Retry-After and AbortSignal. */
+async function fetchWithRetry(url: string, init: RequestInit, ctx: RetryContext): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    assertNotAborted(ctx.signal);
+    let res: Response | undefined;
+    let networkError: unknown;
+    try {
+      res = await ctx.fetchFn(url, { ...init, signal: ctx.signal });
+    } catch (err) {
+      if (ctx.signal?.aborted || isAbortLike(err)) throw createAbortError();
+      networkError = err;
+    }
+    if (res && !RETRYABLE_STATUS.has(res.status)) return res;
+    if (attempt >= ctx.maxRetries) {
+      if (res) return res;
+      throw networkError instanceof Error ? networkError : new Error(String(networkError));
+    }
+    const retryAfter = res ? parseRetryAfterMs(res.headers.get('retry-after')) : undefined;
+    const delay = Math.min(retryAfter ?? ctx.retryBaseDelayMs * 2 ** attempt, ctx.maxRetryDelayMs);
+    await abortableSleep(delay, ctx.signal);
+  }
+}
+
+/** Reason a package must not be sent to OSV (local / non-registry sources), or undefined if queryable. */
+function osvSkipReason(node: PackageNode): string | undefined {
+  if (node.isLocal === true) return 'local workspace/path package';
+  const url = node.resolvedUrl?.trim();
+  if (node.ecosystem === 'npm' && url && /^(git\+|git:|ssh:|github:)/i.test(url)) {
+    return 'git dependency';
+  }
+  if (node.ecosystem === 'Cargo' && url && !/crates\.io/i.test(url)) {
+    return 'non-crates.io source';
+  }
+  return undefined;
 }
 
 class UnionFind {
@@ -426,7 +523,24 @@ export async function scanOsvVulnerabilities(
       uniqueNodeMap.set(node.id, node);
     }
   }
-  const uniqueNodes = Array.from(uniqueNodeMap.values());
+  const allUniqueNodes = Array.from(uniqueNodeMap.values());
+  const warnings: string[] = [];
+
+  // Never send local workspace packages or git/non-registry sources to OSV: they leak private
+  // names and would be matched against unrelated registry packages.
+  const skippedByReason = new Map<string, number>();
+  const uniqueNodes: PackageNode[] = [];
+  for (const node of allUniqueNodes) {
+    const reason = osvSkipReason(node);
+    if (reason) {
+      skippedByReason.set(reason, (skippedByReason.get(reason) ?? 0) + 1);
+    } else {
+      uniqueNodes.push(node);
+    }
+  }
+  for (const [reason, count] of skippedByReason) {
+    warnings.push(`${count} ${reason}(s) were not sent to OSV.dev and were not checked for vulnerabilities.`);
+  }
 
   if (uniqueNodes.length === 0) {
     options?.onProgress?.({ phase: 'done', completed: 0, total: 0 });
@@ -435,7 +549,7 @@ export async function scanOsvVulnerabilities(
       queriedPurls: 0,
       rawRecordCount: 0,
       deduplicatedCount: 0,
-      warnings: [],
+      warnings,
     };
   }
 
@@ -446,9 +560,16 @@ export async function scanOsvVulnerabilities(
 
   const batchSize = clampInt(options?.batchSize ?? 1000, 1, 1000);
   const maxConcurrency = clampInt(options?.maxConcurrency ?? 6, 1, 6);
-  const warnings: string[] = [];
+  const maxPages = clampInt(options?.maxPages ?? 10, 1, 100);
+  const retryCtx: RetryContext = {
+    fetchFn,
+    signal: options?.signal,
+    maxRetries: clampInt(options?.maxRetries ?? 3, 0, 10),
+    retryBaseDelayMs: clampInt(options?.retryBaseDelayMs ?? 500, 0, 60_000),
+    maxRetryDelayMs: clampInt(options?.maxRetryDelayMs ?? 30_000, 0, 120_000),
+  };
 
-  // Phase 1: Chunked POST /v1/querybatch
+  // Phase 1: Chunked POST /v1/querybatch (<= 1000 PURLs per request) + next_page_token follow-up
   const chunks: PackageNode[][] = [];
   for (let i = 0; i < uniqueNodes.length; i += batchSize) {
     chunks.push(uniqueNodes.slice(i, i + batchSize));
@@ -457,21 +578,31 @@ export async function scanOsvVulnerabilities(
   options?.onProgress?.({ phase: 'querybatch', completed: 0, total: chunks.length });
 
   const vulnIdsByNode = new Map<string, string[]>();
+  const seenIdsByNode = new Map<string, Set<string>>();
   const uniqueVulnIds = new Set<string>();
   let rawRecordCount = 0;
 
-  for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
-    assertNotAborted(options?.signal);
-    const chunk = chunks[chunkIdx]!;
+  interface PendingPage {
+    node: PackageNode;
+    pageToken?: string;
+  }
 
-    const response = await fetchFn('https://api.osv.dev/v1/querybatch', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        queries: chunk.map((node) => ({ package: { purl: node.id } })),
-      }),
-      signal: options?.signal,
-    });
+  const queryBatch = async (batch: PendingPage[]): Promise<PendingPage[]> => {
+    assertNotAborted(options?.signal);
+    const response = await fetchWithRetry(
+      'https://api.osv.dev/v1/querybatch',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          queries: batch.map((q) => ({
+            package: { purl: q.node.id },
+            ...(q.pageToken ? { page_token: q.pageToken } : {}),
+          })),
+        }),
+      },
+      retryCtx,
+    );
 
     if (!response.ok) {
       throw new Error(
@@ -480,41 +611,67 @@ export async function scanOsvVulnerabilities(
     }
 
     const data = (await response.json()) as OsvQueryBatchResponse | null | undefined;
-    const results = Array.isArray(data?.results) ? data.results : [];
+    const results = Array.isArray(data?.results) ? data.results : undefined;
+    if (!results || results.length < batch.length) {
+      warnings.push(
+        `OSV querybatch returned ${results ? results.length : 'no'} result(s) for ${batch.length} queried package(s); packages without a result were NOT checked for vulnerabilities.`
+      );
+    }
 
-    for (let i = 0; i < chunk.length; i++) {
-      const node = chunk[i]!;
-      const resultEntry = results[i];
-      if (resultEntry?.next_page_token) {
-        warnings.push(
-          `OSV querybatch returned paginated results for ${node.id}; only the first page was retrieved.`
-        );
-      }
+    const next: PendingPage[] = [];
+    for (let i = 0; i < batch.length; i++) {
+      const node = batch[i]!.node;
+      const resultEntry = results?.[i];
       const rawVulns = Array.isArray(resultEntry?.vulns) ? resultEntry.vulns : [];
-      const seenForNode = new Set<string>();
-      const nodeVulnIds: string[] = [];
-
+      let seenForNode = seenIdsByNode.get(node.id);
+      if (!seenForNode) {
+        seenForNode = new Set<string>();
+        seenIdsByNode.set(node.id, seenForNode);
+      }
       for (const v of rawVulns) {
         if (typeof v?.id === 'string' && v.id.trim().length > 0) {
           const cleanId = v.id.trim();
           if (!seenForNode.has(cleanId)) {
             seenForNode.add(cleanId);
-            nodeVulnIds.push(cleanId);
+            let list = vulnIdsByNode.get(node.id);
+            if (!list) {
+              list = [];
+              vulnIdsByNode.set(node.id, list);
+            }
+            list.push(cleanId);
             uniqueVulnIds.add(cleanId);
             rawRecordCount++;
           }
         }
       }
-
-      if (nodeVulnIds.length > 0) {
-        vulnIdsByNode.set(node.id, nodeVulnIds);
+      if (typeof resultEntry?.next_page_token === 'string' && resultEntry.next_page_token) {
+        next.push({ node, pageToken: resultEntry.next_page_token });
       }
     }
+    return next;
+  };
 
+  let pending: PendingPage[] = [];
+  for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+    const chunk = chunks[chunkIdx]!;
+    pending.push(...(await queryBatch(chunk.map((node) => ({ node })))));
     options?.onProgress?.({ phase: 'querybatch', completed: chunkIdx + 1, total: chunks.length });
   }
 
-  // Phase 2: Concurrency-capped GET /v1/vulns/{id}
+  for (let page = 1; pending.length > 0 && page < maxPages; page++) {
+    const nextPending: PendingPage[] = [];
+    for (let i = 0; i < pending.length; i += batchSize) {
+      nextPending.push(...(await queryBatch(pending.slice(i, i + batchSize))));
+    }
+    pending = nextPending;
+  }
+  if (pending.length > 0) {
+    warnings.push(
+      `OSV querybatch pagination was capped at ${maxPages} page(s); results for ${pending.length} package(s) (e.g. ${pending[0]!.node.id}) are incomplete.`
+    );
+  }
+
+  // Phase 2: Concurrency-capped GET /v1/vulns/{id} with retry; first hard failure aborts the other workers
   const vulnIdsToFetch = Array.from(uniqueVulnIds).sort(compareStrings);
   const fetchedVulns = new Map<string, OsvVulnerabilityRecord>();
 
@@ -525,46 +682,72 @@ export async function scanOsvVulnerabilities(
     let completedCount = 0;
     const workerCount = Math.min(maxConcurrency, vulnIdsToFetch.length);
 
+    const workersAbort = new AbortController();
+    const onOuterAbort = (): void => workersAbort.abort();
+    options?.signal?.addEventListener('abort', onOuterAbort, { once: true });
+    const workerCtx: RetryContext = { ...retryCtx, signal: workersAbort.signal };
+    let firstError: unknown;
+
     const runWorker = async (): Promise<void> => {
-      while (true) {
-        assertNotAborted(options?.signal);
-        const idx = nextIndex++;
-        if (idx >= vulnIdsToFetch.length) {
-          return;
-        }
-        const vulnId = vulnIdsToFetch[idx]!;
-        const url = `https://api.osv.dev/v1/vulns/${encodeURIComponent(vulnId)}`;
+      try {
+        while (true) {
+          assertNotAborted(workersAbort.signal);
+          const idx = nextIndex++;
+          if (idx >= vulnIdsToFetch.length) {
+            return;
+          }
+          const vulnId = vulnIdsToFetch[idx]!;
+          const url = `https://api.osv.dev/v1/vulns/${encodeURIComponent(vulnId)}`;
 
-        const res = await fetchFn(url, {
-          method: 'GET',
-          headers: { Accept: 'application/json' },
-          signal: options?.signal,
-        });
-
-        if (res.ok) {
-          const record = (await res.json()) as OsvVulnerabilityRecord;
-          fetchedVulns.set(vulnId, {
-            ...record,
-            id: typeof record?.id === 'string' && record.id.length > 0 ? record.id : vulnId,
-          });
-        } else if (res.status === 404) {
-          warnings.push(`OSV vulnerability record ${vulnId} returned HTTP 404 and was skipped.`);
-        } else {
-          throw new Error(
-            `OSV vulnerability detail request for ${vulnId} failed with HTTP ${res.status} ${res.statusText}`
+          const res = await fetchWithRetry(
+            url,
+            { method: 'GET', headers: { Accept: 'application/json' } },
+            workerCtx,
           );
-        }
 
-        completedCount++;
-        options?.onProgress?.({
-          phase: 'vulns',
-          completed: completedCount,
-          total: vulnIdsToFetch.length,
-        });
+          if (res.ok) {
+            const record = (await res.json()) as OsvVulnerabilityRecord | null;
+            if (record && typeof record === 'object' && typeof record.id === 'string' && record.id.length > 0) {
+              fetchedVulns.set(vulnId, record);
+            } else {
+              warnings.push(
+                `OSV vulnerability record ${vulnId} returned an empty or invalid body and was skipped.`
+              );
+            }
+          } else if (res.status === 404) {
+            warnings.push(`OSV vulnerability record ${vulnId} returned HTTP 404 and was skipped.`);
+          } else {
+            throw new Error(
+              `OSV vulnerability detail request for ${vulnId} failed with HTTP ${res.status} ${res.statusText}`
+            );
+          }
+
+          completedCount++;
+          options?.onProgress?.({
+            phase: 'vulns',
+            completed: completedCount,
+            total: vulnIdsToFetch.length,
+          });
+        }
+      } catch (err) {
+        if (firstError === undefined && !workersAbort.signal.aborted) {
+          firstError = err;
+        }
+        workersAbort.abort();
       }
     };
 
-    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    try {
+      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    } finally {
+      options?.signal?.removeEventListener('abort', onOuterAbort);
+    }
+    if (options?.signal?.aborted) {
+      throw createAbortError();
+    }
+    if (firstError !== undefined) {
+      throw firstError instanceof Error ? firstError : new Error(String(firstError));
+    }
   }
 
   // Phase 3: Union-Find alias deduplication per affected package
