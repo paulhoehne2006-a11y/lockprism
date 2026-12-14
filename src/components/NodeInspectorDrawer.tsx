@@ -19,6 +19,7 @@ import type {
 import {
   getSeverityBadgeClasses,
   parseCvssVectorMetrics,
+  safeHttpUrl,
   SEVERITY_RANK,
 } from './uiHelpers';
 
@@ -315,7 +316,7 @@ export function NodeInspectorDrawer({
                         </div>
 
                         <a
-                          href={finding.sourceUrl}
+                          href={safeHttpUrl(finding.sourceUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] font-medium text-cyan-300 transition hover:border-cyan-500/50 hover:bg-slate-800"

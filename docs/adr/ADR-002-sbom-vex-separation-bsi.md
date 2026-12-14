@@ -17,7 +17,9 @@ Many SBOM tools either embed `vulnerabilities: []` inside CycloneDX SBOMs or sil
 1. **Strict SBOM / VEX Separation (`cyclonedxExporter.ts`):**
    - `exportCycloneDxSbom` produces a CycloneDX 1.6 JSON object (`bomFormat: 'CycloneDX'`, `specVersion: '1.6'`) that **never includes a `vulnerabilities` key**—not even an empty array or `undefined` property.
    - `exportCycloneDxVex` produces a separate CycloneDX 1.6 VEX JSON object whose `vulnerabilities[].affects[].ref` entries reference the exact deterministic component `bom-ref` (`pkg:...` PURL) emitted in the SBOM.
-   - Every SBOM component includes `bsi:component:executable`, `bsi:component:archive`, `bsi:component:structured`, and `bsi:component:filename` (when determinable).
+   - `bsi:component:archive` and `bsi:component:filename` are emitted only when derivable from the lockfile (distribution URL / local package). `bsi:component:executable` and `bsi:component:structured` cannot be determined from lockfile data and are **never emitted or guessed**; the auditor reports them as a `partial`/`gap`.
+   - `vulnerabilities[].affects[].ref` uses a CycloneDX BOM-Link (`urn:cdx:<sbom-serial>/<version>#<bom-ref>`) when the SBOM serial is known.
+   - License strings that are not valid SPDX syntax are exported as `license.name`; several deps.dev identifiers become separate `license.id` entries.
 2. **Honest Compliance Evaluation (`bsiAuditor.ts`):**
    - `auditBsiCompliance` evaluates each BSI section strictly from observed lockfile data and explicit user options (`creator`), never fabricating missing creator/supplier fields, licenses, or hashes.
    - Non-SHA-512 checksums—specifically `Cargo.lock` SHA-256 digests and legacy npm SHA-1 digests—are stored in `PackageNode.checksumOther`, serialized as `SHA-256` or `SHA-1` in CycloneDX `hashes[]`, and **never counted toward the BSI Section 5.2.2 SHA-512 check**.

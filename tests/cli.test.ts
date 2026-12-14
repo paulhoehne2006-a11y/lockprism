@@ -160,6 +160,7 @@ describe('LockPrism CLI (real subprocess)', () => {
     expect('vulnerabilities' in sbom).toBe(false);
     const sbomComponents = (sbom['components'] as Array<{ 'bom-ref': string }> | undefined) ?? [];
     const sbomRefs = new Set(sbomComponents.map((c) => c['bom-ref']));
+    const sbomSerial = String(sbom['serialNumber']);
 
     const vex = JSON.parse(readFileSync(outVex, 'utf8')) as Record<string, unknown>;
     const vexVulns =
@@ -167,8 +168,12 @@ describe('LockPrism CLI (real subprocess)', () => {
       [];
     expect(vexVulns.length).toBeGreaterThanOrEqual(1);
     for (const v of vexVulns) {
+      // BOM-Link: urn:cdx:<sbom serial uuid>/<sbom version>#<percent-encoded bom-ref>
       const ref = v.affects?.[0]?.ref ?? '';
-      expect(sbomRefs.has(ref)).toBe(true);
+      const match = /^urn:cdx:([^/]+)\/(\d+)#(.+)$/.exec(ref);
+      expect(match, `affects ref "${ref}" must be a BOM-Link`).not.toBeNull();
+      expect(`urn:uuid:${match?.[1]}`).toBe(sbomSerial);
+      expect(sbomRefs.has(decodeURIComponent(match?.[3] ?? ''))).toBe(true);
     }
   }, 20000);
 
@@ -209,7 +214,9 @@ describe('CI workflows, documentation & ADRs verification', () => {
     expect(raw).toContain('npm run typecheck');
     expect(raw).toContain('npm test');
     expect(raw).toContain('npm run build');
-    expect(raw).toContain('npm run cli -- audit package-lock.json');
+    expect(raw).toContain('npm run --silent cli -- audit package-lock.json');
+    expect(raw).not.toMatch(/npm run cli --/);
+    expect(raw).not.toMatch(/actions\/(checkout|setup-node)@v4/);
   });
 
   it('validates .github/workflows/deploy.yml YAML, minimal permissions, and GitHub Pages deployment', () => {
@@ -224,7 +231,8 @@ describe('CI workflows, documentation & ADRs verification', () => {
       pages: 'write',
       'id-token': 'write',
     });
-    expect(raw).toContain('actions/deploy-pages@v4');
+    expect(raw).toContain('actions/deploy-pages@v5');
+    expect(raw).not.toMatch(/actions\/(checkout|setup-node)@v4/);
     expect(raw).toContain('dist');
   });
 

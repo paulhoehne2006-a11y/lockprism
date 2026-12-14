@@ -23,7 +23,7 @@ LockPrism parses `package-lock.json` (lockfileVersion 2 & 3), `pnpm-lock.yaml` (
 LockPrism operates with **zero backend server**:
 
 - **Raw lockfiles never leave your machine or browser.** All lockfile parsing, graph traversal, BSI auditing, CVSS v3.1 scoring, and CycloneDX serialization run locally in your browser Web Worker (or locally in Node 22+ via the CLI).
-- **Strict Content Security Policy ([`index.html`](index.html)):**
+- **Strict Content Security Policy ([`index.html`](index.html)):** production builds drop `'unsafe-inline'` from `script-src` via a `transformIndexHtml` plugin in [`vite.config.ts`](vite.config.ts); `style-src` keeps it for React Flow inline styles.
   - `object-src 'none'`, `base-uri 'self'`, `worker-src 'self' blob:`
   - `connect-src 'self' https://api.osv.dev https://api.deps.dev https://raw.githubusercontent.com`
 - **Explicit opt-in network calls only:** Loading a lockfile triggers **zero** network requests. External calls occur only when explicitly requested by the user or CLI flags:
@@ -55,7 +55,7 @@ npm run build
 LockPrism includes a dependency-light Node 22+ CLI (`src/cli/index.ts`) built exclusively on Node built-ins (`node:fs`, `node:path`, `node:util` `parseArgs`, `node:url`) and the shared pure `src/core/` engine.
 
 ```bash
-npm run cli -- audit <lockfile> [options]
+npm run --silent cli -- audit <lockfile> [options]
 ```
 
 ### Flags
@@ -70,6 +70,8 @@ npm run cli -- audit <lockfile> [options]
 | `--json` | Emit a single structured JSON report to `stdout` instead of the terminal summary. |
 | `-h`, `--help` | Display usage help and exit `0`. |
 
+> **Use `npm run --silent cli --`** (or `node --import tsx src/cli/index.ts`) whenever you redirect or pipe `--json` output (`| jq`, `> report.json`). Without `--silent`, npm prints a `> lockprism@… cli` banner to stdout that corrupts the JSON. OSV warnings go to `stderr` (and `osvWarnings` in the JSON report). `--fail-on` requires `--osv`: without a scan the gate cannot be evaluated, so the CLI exits `2` instead of reporting a green gate.
+
 ### Exit Codes & CI Artifact Guarantee
 
 - **`0`**: Audit succeeded and any `--fail-on` threshold was not exceeded.
@@ -81,7 +83,7 @@ npm run cli -- audit <lockfile> [options]
 Offline BSI audit and CycloneDX 1.6 SBOM/VEX artifact generation:
 
 ```bash
-npm run cli -- audit package-lock.json \
+npm run --silent cli -- audit package-lock.json \
   --creator "security@example.org" \
   --out-sbom artifacts/app.sbom.json \
   --out-vex artifacts/app.vex.json
@@ -90,7 +92,7 @@ npm run cli -- audit package-lock.json \
 Live OSV CI gate failing on `high` or `critical` vulnerabilities while emitting JSON:
 
 ```bash
-npm run cli -- audit package-lock.json \
+npm run --silent cli -- audit package-lock.json \
   --osv \
   --fail-on high \
   --creator "ci@example.org" \
@@ -151,6 +153,9 @@ npm run build       # vite build (base: './')
 LockPrism reports compliance and format gaps candidly rather than fabricating metadata:
 
 - **Missing Component Creator / Supplier (BSI Section 5.2.3):** Standard `package-lock.json`, `pnpm-lock.yaml`, and `Cargo.lock` files do not record upstream package authors or suppliers. LockPrism leaves `supplier` omitted and reports this honestly as a compliance gap unless populated externally.
+- **`bsi:component:executable` / `bsi:component:structured`:** Lockfiles cannot tell whether a package is executable or structured, so these properties are **not emitted** (never guessed) and the audit reports a `partial`/`gap`. `bsi:component:archive` and `bsi:component:filename` are emitted only when a distribution URL is known.
+- **Licenses:** License strings that are not valid SPDX expression syntax (e.g. `SEE LICENSE IN LICENSE.md`) are exported as `license.name`, not as an SPDX `expression`, and do not count as SPDX coverage. When deps.dev returns several identifiers, each is exported as a separate `license.id` (no invented `AND`/`OR`).
+- **OSV scope:** local workspace/path packages and git / non-crates.io sources are never sent to OSV.dev and are reported as unchecked in the scan warnings. Requests are retried (HTTP 429/5xx, honouring `Retry-After`) and `next_page_token` pages are followed up to a cap.
 - **`Cargo.lock` SHA-256 vs. BSI SHA-512 (BSI Section 5.2.2):** `Cargo.lock` provides SHA-256 crate checksums (and some legacy npm tarballs provide SHA-1), whereas BSI TR-03183-2 Section 5.2.2 requires SHA-512. LockPrism exports `Cargo.lock` digests accurately as `SHA-256` in CycloneDX `hashes[]`, never promotes them to `SHA-512`, and reports the SHA-512 check as `gap`.
 - **CycloneDX VEX vs. CSAF-VEX (BSI Section 8.1.14):** BSI TR-03183-2 Section 8.1.14 mandates separating vulnerabilities from the SBOM and recommends **CSAF-VEX** alongside separate VEX documents. LockPrism strictly omits `vulnerabilities` from the CycloneDX 1.6 SBOM and exports a separate CycloneDX 1.6 VEX JSON linked by `bom-ref`, noting the CSAF-VEX recommendation in audit notes.
 - **pnpm v13 Experimental Lockfiles & npm v1:** LockPrism supports `package-lock.json` v2/v3, `pnpm-lock.yaml` v9 (`lockfileVersion: '9.0'`), and `Cargo.lock`. Experimental pnpm v13 lockfiles and legacy npm v1 lockfiles (which lack the `packages` map) are intentionally rejected with clear error messages guiding users to supported formats.

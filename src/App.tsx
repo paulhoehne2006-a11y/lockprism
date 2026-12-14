@@ -385,23 +385,28 @@ export default function App() {
     [osvResult?.findings],
   );
 
+  // One stable SBOM serial per loaded graph so the separately downloaded VEX can BOM-Link to it.
+  const sbomSerialNumber = useMemo(() => `urn:uuid:${crypto.randomUUID()}`, [graph]);
+
   const handleDownloadSbom = useCallback(() => {
     if (!graph) return;
     const sbom = exportCycloneDxSbom(graph, {
       creator: sbomCreator.trim() || undefined,
+      serialNumber: sbomSerialNumber,
     });
     const base = sanitizeFilenameSegment(graph.rootName);
     triggerJsonDownload(`${base}.cdx.sbom.json`, sbom);
-  }, [graph, sbomCreator]);
+  }, [graph, sbomCreator, sbomSerialNumber]);
 
   const handleDownloadVex = useCallback(() => {
     if (!graph) return;
     const vex = exportCycloneDxVex(graph, findings, {
       creator: sbomCreator.trim() || undefined,
+      sbomSerialNumber,
     });
     const base = sanitizeFilenameSegment(graph.rootName);
     triggerJsonDownload(`${base}.cdx.vex.json`, vex);
-  }, [findings, graph, sbomCreator]);
+  }, [findings, graph, sbomCreator, sbomSerialNumber]);
 
   const selectedNode = useMemo(() => {
     if (!graph || !selectedNodeId) return null;

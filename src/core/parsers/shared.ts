@@ -136,41 +136,56 @@ export function populateBfsDepthsAndDetectCycles(
   const seenCycleKeys = new Set<string>();
   const MAX_RECORDED_CYCLES = 50;
 
-  const visit = (nodeId: string): void => {
-    color.set(nodeId, 1);
-    stackIndex.set(nodeId, stack.length);
-    stack.push(nodeId);
+  const recordCycle = (backTargetId: string): void => {
+    if (cyclesDetected.length >= MAX_RECORDED_CYCLES) return;
+    const startIdx = stackIndex.get(backTargetId);
+    if (startIdx === undefined) return;
+    const cycleSlice = stack.slice(startIdx);
+    const cycle = [...cycleSlice, backTargetId];
+    // Canonicalize rotation for deduplication
+    const minElem = [...cycleSlice].sort()[0] ?? '';
+    const rotIdx = cycleSlice.indexOf(minElem);
+    const canonical =
+      rotIdx >= 0
+        ? [...cycleSlice.slice(rotIdx), ...cycleSlice.slice(0, rotIdx)].join('->')
+        : cycleSlice.join('->');
+    if (!seenCycleKeys.has(canonical)) {
+      seenCycleKeys.add(canonical);
+      cyclesDetected.push(cycle);
+    }
+  };
 
-    const neighbors = adjacency.get(nodeId) ?? [];
-    for (const nextId of neighbors) {
-      const nextColor = color.get(nextId);
-      if (nextColor === 1) {
-        if (cyclesDetected.length < MAX_RECORDED_CYCLES) {
-          const startIdx = stackIndex.get(nextId);
-          if (startIdx !== undefined) {
-            const cycleSlice = stack.slice(startIdx);
-            const cycle = [...cycleSlice, nextId];
-            // Canonicalize rotation for deduplication
-            const minElem = [...cycleSlice].sort()[0] ?? '';
-            const rotIdx = cycleSlice.indexOf(minElem);
-            const canonical =
-              rotIdx >= 0
-                ? [...cycleSlice.slice(rotIdx), ...cycleSlice.slice(0, rotIdx)].join('->')
-                : cycleSlice.join('->');
-            if (!seenCycleKeys.has(canonical)) {
-              seenCycleKeys.add(canonical);
-              cyclesDetected.push(cycle);
-            }
-          }
+  // Iterative DFS: lockfiles are untrusted input, so recursion depth must not depend on graph depth.
+  const visit = (startId: string): void => {
+    interface Frame {
+      id: string;
+      neighbors: string[];
+      next: number;
+    }
+    const enter = (id: string): Frame => {
+      color.set(id, 1);
+      stackIndex.set(id, stack.length);
+      stack.push(id);
+      return { id, neighbors: adjacency.get(id) ?? [], next: 0 };
+    };
+    const frames: Frame[] = [enter(startId)];
+    while (frames.length > 0) {
+      const top = frames[frames.length - 1]!;
+      if (top.next < top.neighbors.length) {
+        const nextId = top.neighbors[top.next++]!;
+        const nextColor = color.get(nextId);
+        if (nextColor === 1) {
+          recordCycle(nextId);
+        } else if (nextColor === 0) {
+          frames.push(enter(nextId));
         }
-      } else if (nextColor === 0) {
-        visit(nextId);
+      } else {
+        frames.pop();
+        stack.pop();
+        stackIndex.delete(top.id);
+        color.set(top.id, 2);
       }
     }
-
-    stack.pop();
-    stackIndex.delete(nodeId);
-    color.set(nodeId, 2);
   };
 
   // Visit direct dependencies first, then remaining nodes deterministically
