@@ -1,1 +1,75 @@
 @import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+@layer base {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+    background-color: #020617;
+    color: #f1f5f9;
+    color-scheme: dark;
+  }
+
+  /* Custom subtle dark scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #334155 #0f172a;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: #0f172a;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: #334155;
+    border-radius: 9999px;
+    border: 2px solid #0f172a;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: #475569;
+  }
+}
+
+/* React Flow dark slate theme integration */
+.react-flow {
+  --xy-background-color-default: #020617;
+  --xy-node-border-default: 1px solid #1e293b;
+  --xy-controls-button-background-color-default: #0f172a;
+  --xy-controls-button-background-color-hover-default: #1e293b;
+  --xy-controls-button-color-default: #cbd5e1;
+  --xy-controls-button-color-hover-default: #f8fafc;
+  --xy-controls-button-border-color-default: #1e293b;
+  --xy-minimap-background-color-default: #0f172a;
+  --xy-attribution-background-color-default: rgba(15, 23, 42, 0.75);
+}
+
+.react-flow__controls {
+  border: 1px solid #1e293b;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.5);
+}
+
+.react-flow__minimap {
+  border: 1px solid #1e293b;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.5);
+}
+
+.react-flow__attribution {
+  color: #64748b !important;
+  font-size: 10px !important;
+  border-radius: 4px 0 0 0;
+}
+
+.react-flow__attribution a {
+  color: #94a3b8 !important;
+}
