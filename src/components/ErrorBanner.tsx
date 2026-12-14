@@ -1,48 +1,60 @@
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, Info, X } from 'lucide-react';
 
-interface ErrorBannerProps {
+export type ErrorBannerTone = 'error' | 'warning' | 'info';
+
+export interface ErrorBannerProps {
   title?: string;
   message: string;
-  variant?: 'error' | 'warning';
+  tone?: ErrorBannerTone;
+  /** Legacy alias for `tone`. */
+  variant?: ErrorBannerTone;
   onDismiss?: () => void;
 }
 
 export function ErrorBanner({
-  title = 'Analysis Error',
+  title,
   message,
-  variant = 'error',
+  tone,
+  variant,
   onDismiss,
 }: ErrorBannerProps) {
-  const isError = variant === 'error';
+  const resolvedTone: ErrorBannerTone = tone ?? variant ?? 'error';
+
+  const containerClasses =
+    resolvedTone === 'error'
+      ? 'border-[#f43f5e]/25 bg-[#180f13] text-[#fda4af]'
+      : resolvedTone === 'warning'
+        ? 'border-[#eab308]/25 bg-[#17140d] text-[#fde047]'
+        : 'border-white/[0.1] bg-[#12151c] text-[#f4f5f7]';
+
+  const Icon = resolvedTone === 'info' ? Info : AlertTriangle;
+  const iconClass =
+    resolvedTone === 'error'
+      ? 'text-[#f43f5e]'
+      : resolvedTone === 'warning'
+        ? 'text-[#eab308]'
+        : 'text-[#2dd4bf]';
 
   return (
     <div
-      role="alert"
-      className={`flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${
-        isError
-          ? 'border-rose-500/40 bg-rose-950/50 text-rose-100'
-          : 'border-amber-500/40 bg-amber-950/40 text-amber-100'
-      }`}
+      role={resolvedTone === 'info' ? 'status' : 'alert'}
+      className={`flex items-start gap-2.5 rounded-md border px-3 py-2 text-xs ${containerClasses}`}
     >
-      <AlertTriangle
-        className={`mt-0.5 h-4 w-4 shrink-0 ${
-          isError ? 'text-rose-400' : 'text-amber-400'
-        }`}
-      />
-      <div className="min-w-0 flex-1">
-        <p className="font-medium leading-5">{title}</p>
-        <p className="mt-0.5 break-words text-xs leading-5 opacity-90">
-          {message}
-        </p>
+      <Icon className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${iconClass}`} />
+      <div className="min-w-0 flex-1 leading-relaxed">
+        {title && (
+          <span className="mr-1.5 font-medium text-[#f4f5f7]">{title}:</span>
+        )}
+        <span className="break-words text-[#d1d5db]">{message}</span>
       </div>
       {onDismiss && (
         <button
           type="button"
           onClick={onDismiss}
-          aria-label="Dismiss message"
-          className="rounded p-1 opacity-75 transition hover:bg-white/10 hover:opacity-100"
+          aria-label="Dismiss notification"
+          className="shrink-0 rounded p-0.5 text-[#9ca3af] transition hover:bg-white/[0.08] hover:text-[#f4f5f7]"
         >
-          <X className="h-4 w-4" />
+          <X className="h-3.5 w-3.5" />
         </button>
       )}
     </div>

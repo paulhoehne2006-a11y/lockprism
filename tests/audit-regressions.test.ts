@@ -508,18 +508,19 @@ describe('CLI regressions', () => {
     expect(report.osvWarnings.join(' ')).toMatch(/NOT checked/);
   });
 
-  it('`npm run --silent cli -- ... --json` yields parseable JSON; plain `npm run` pollutes stdout with a banner', async () => {
+  it('`npm run --silent cli -- ... --json` yields parseable JSON without npm run banner noise', async () => {
     const run = (silent: boolean) =>
-      new Promise<string>((resolve, reject) => {
+      new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
         const args = ['run', ...(silent ? ['--silent'] : []), 'cli', '--', 'audit', 'package-lock.json', '--json'];
-        execFile('npm', args, { cwd: REPO_ROOT, maxBuffer: 20 * 1024 * 1024 }, (e, stdout) =>
-          e ? reject(e) : resolve(stdout),
+        execFile('npm', args, { cwd: REPO_ROOT, maxBuffer: 20 * 1024 * 1024 }, (e, stdout, stderr) =>
+          e ? reject(e) : resolve({ stdout, stderr }),
         );
       });
     const silent = await run(true);
-    expect(() => JSON.parse(silent)).not.toThrow();
+    expect(() => JSON.parse(silent.stdout)).not.toThrow();
     const noisy = await run(false);
-    expect(() => JSON.parse(noisy)).toThrow(); // documents why CI and README must use --silent
+    // npm <= 11 writes the `> lockprism@...` banner to stdout; npm 12+ writes `npm notice run ...` to stderr.
+    expect(() => JSON.parse(`${noisy.stderr}${noisy.stdout}`)).toThrow();
   }, 60000);
 });
 
