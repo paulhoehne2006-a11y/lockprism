@@ -1,75 +1,189 @@
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/space-grotesk";
+@import "@fontsource-variable/jetbrains-mono";
 @import "tailwindcss";
 @import "@xyflow/react/dist/style.css";
+
+:root {
+  --bg-base: #08090c;
+  --bg-chrome: #0d0f14;
+  --bg-surface: #12151c;
+  --bg-elevated: #181c26;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --ink-primary: #f4f5f7;
+  --ink-secondary: #9ca3af;
+  --ink-muted: #6b7280;
+  --accent-prism: #2dd4bf;
+  --font-display: 'Space Grotesk Variable', 'Inter Variable', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter Variable', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@theme {
+  --font-display: 'Space Grotesk Variable', 'Inter Variable', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter Variable', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
 
 @layer base {
   html,
   body {
     max-width: 100%;
     overflow-x: hidden;
-    background-color: #020617;
-    color: #f1f5f9;
+    background-color: var(--bg-base);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
     color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Custom subtle dark scrollbars */
+  h1,
+  h2,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+
   * {
     scrollbar-width: thin;
-    scrollbar-color: #334155 #0f172a;
+    scrollbar-color: rgba(255, 255, 255, 0.14) #08090c;
   }
 
   *::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
   }
 
   *::-webkit-scrollbar-track {
-    background: #0f172a;
+    background: #08090c;
   }
 
   *::-webkit-scrollbar-thumb {
-    background-color: #334155;
+    background-color: rgba(255, 255, 255, 0.14);
     border-radius: 9999px;
-    border: 2px solid #0f172a;
+    border: 2px solid #08090c;
   }
 
   *::-webkit-scrollbar-thumb:hover {
-    background-color: #475569;
+    background-color: rgba(255, 255, 255, 0.26);
   }
 }
 
-/* React Flow dark slate theme integration */
+/* Tactile 2% opacity micro-grain surface (100% inline SVG, zero external request) */
+.surface-grain {
+  position: relative;
+}
+
+.surface-grain::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.022;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='128' height='128' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  border-radius: inherit;
+}
+
+.hairline-top {
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes lp-dash-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes lp-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lp-pulse-subtle {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-lp-fade-up {
+  animation: lp-fade-up 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-lp-dash,
+.lp-edge-animated,
+.lp-edge-animated path {
+  stroke-dasharray: 6 4;
+  animation: lp-dash-flow 1.1s linear infinite;
+}
+
+.animate-lp-pulse {
+  animation: lp-pulse-subtle 2.4s ease-in-out infinite;
+}
+
+/* React Flow Obsidian Carbon theme overrides */
 .react-flow {
-  --xy-background-color-default: #020617;
-  --xy-node-border-default: 1px solid #1e293b;
-  --xy-controls-button-background-color-default: #0f172a;
-  --xy-controls-button-background-color-hover-default: #1e293b;
-  --xy-controls-button-color-default: #cbd5e1;
-  --xy-controls-button-color-hover-default: #f8fafc;
-  --xy-controls-button-border-color-default: #1e293b;
-  --xy-minimap-background-color-default: #0f172a;
-  --xy-attribution-background-color-default: rgba(15, 23, 42, 0.75);
+  --xy-background-color-default: #08090c;
+  --xy-node-border-default: 1px solid rgba(255, 255, 255, 0.08);
+  --xy-controls-button-background-color-default: #12151c;
+  --xy-controls-button-background-color-hover-default: #181c26;
+  --xy-controls-button-color-default: #9ca3af;
+  --xy-controls-button-color-hover-default: #f4f5f7;
+  --xy-controls-button-border-color-default: rgba(255, 255, 255, 0.08);
+  --xy-minimap-background-color-default: #0d0f14;
+  --xy-attribution-background-color-default: rgba(13, 15, 20, 0.85);
 }
 
 .react-flow__controls {
-  border: 1px solid #1e293b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 0.5rem;
   overflow: hidden;
-  box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.5);
+  background-color: #12151c;
+  box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.75);
 }
 
 .react-flow__minimap {
-  border: 1px solid #1e293b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 0.5rem;
   overflow: hidden;
-  box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.5);
+  background-color: #0d0f14;
+  box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.75);
+}
+
+.react-flow__edge.animated path {
+  animation: lp-dash-flow 1.1s linear infinite;
 }
 
 .react-flow__attribution {
-  color: #64748b !important;
+  color: #6b7280 !important;
   font-size: 10px !important;
   border-radius: 4px 0 0 0;
 }
 
 .react-flow__attribution a {
-  color: #94a3b8 !important;
+  color: #9ca3af !important;
 }

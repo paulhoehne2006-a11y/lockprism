@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  FileWarning,
+  FileCode2,
   GitCompareArrows,
-  Loader2,
+  Keyboard,
   Network,
   ShieldCheck,
-  StopCircle,
   Table2,
-  Tags,
   UploadCloud,
 } from 'lucide-react';
 import type {
@@ -44,14 +42,21 @@ import {
 } from './fixtures/demoCargo';
 import { useAnalysisWorker } from './workers/useAnalysisWorker';
 import { HeaderBar } from './components/HeaderBar';
+import { WelcomeStage, type DemoKind } from './components/WelcomeStage';
 import {
-  LockfileInputBar,
-  type DemoKind,
-} from './components/LockfileInputBar';
-import { OsvScanControls } from './components/OsvScanControls';
+  CommandPalette,
+  type WorkspaceViewId,
+} from './components/CommandPalette';
+import { ToastStack, type ToastItem } from './components/ToastStack';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import {
+  createTrackedFetch,
+  type NetworkAuditEntry,
+} from './components/networkTracker';
 import { SupplyChainGraph } from './components/SupplyChainGraph';
 import { PackagesTable } from './components/PackagesTable';
 import { BsiAuditPanel } from './components/BsiAuditPanel';
+import { SbomVexStudio } from './components/SbomVexStudio';
 import { DiffView } from './components/DiffView';
 import { NodeInspectorDrawer } from './components/NodeInspectorDrawer';
 import { ErrorBanner } from './components/ErrorBanner';
@@ -60,24 +65,66 @@ import {
   triggerJsonDownload,
 } from './components/uiHelpers';
 
-export type WorkspaceTabId = 'graph' | 'table' | 'bsi' | 'diff';
-
-interface WorkspaceTab {
-  id: WorkspaceTabId;
+interface RailItem {
+  id: WorkspaceViewId;
   label: string;
   shortLabel: string;
+  shortcut: string;
+  requiresGraph: boolean;
 }
 
-const WORKSPACE_TABS: WorkspaceTab[] = [
-  { id: 'graph', label: 'Supply Chain Graph', shortLabel: 'Graph' },
-  { id: 'table', label: 'Chokepoints & Table', shortLabel: 'Table' },
+const RAIL_ITEMS: RailItem[] = [
+  {
+    id: 'graph',
+    label: 'Supply Chain Graph',
+    shortLabel: 'Graph',
+    shortcut: '1',
+    requiresGraph: true,
+  },
+  {
+    id: 'table',
+    label: 'Explorer & Chokepoints',
+    shortLabel: 'Table',
+    shortcut: '2',
+    requiresGraph: true,
+  },
   {
     id: 'bsi',
-    label: 'EU CRA / BSI TR-03183-2 Audit',
-    shortLabel: 'BSI Audit',
+    label: 'BSI / EU CRA Audit',
+    shortLabel: 'BSI',
+    shortcut: '3',
+    requiresGraph: true,
   },
-  { id: 'diff', label: 'Compare Lockfiles', shortLabel: 'Compare' },
+  {
+    id: 'studio',
+    label: 'SBOM / VEX Studio',
+    shortLabel: 'Studio',
+    shortcut: '4',
+    requiresGraph: true,
+  },
+  {
+    id: 'diff',
+    label: 'PR Lockfile Diff',
+    shortLabel: 'Diff',
+    shortcut: '5',
+    requiresGraph: false,
+  },
 ];
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+    return true;
+  }
+  return target.isContentEditable;
+}
+
+function eventHasFiles(event: DragEvent): boolean {
+  const types = event.dataTransfer?.types;
+  if (!types) return false;
+  return Array.from(types).includes('Files');
+}
 
 export default function App() {
   const {
@@ -89,6 +136,8 @@ export default function App() {
   } = useAnalysisWorker();
 
   const [sourceLabel, setSourceLabel] = useState<string | null>(null);
+  const [activeRawContent, setActiveRawContent] = useState<string | null>(null);
+  const [activeFilename, setActiveFilename] = useState<string | null>(null);
   const [graph, setGraph] = useState<DependencyGraph | null>(null);
   const [metrics, setMetrics] = useState<GraphMetrics | null>(null);
   const [auditReport, setAuditReport] = useState<BsiAuditReport | null>(null);
@@ -98,17 +147,29 @@ export default function App() {
   const githubAbortRef = useRef<AbortController | null>(null);
 
   const [sbomCreator, setSbomCreator] = useState('');
-  const [activeTab, setActiveTab] = useState<WorkspaceTabId>('graph');
+  const [activeView, setActiveView] = useState<WorkspaceViewId>('graph');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [focusRequestNonce, setFocusRequestNonce] = useState(0);
+  const [autoLoadDiffDemoToken, setAutoLoadDiffDemoToken] = useState(0);
 
-  // Explicit opt-in OSV scan state (never runs automatically on lockfile load)
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isWindowDragging, setIsWindowDragging] = useState(false);
+  const dragDepthRef = useRef(0);
+
+  const [networkEntries, setNetworkEntries] = useState<NetworkAuditEntry[]>([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [dismissedParseWarningsFor, setDismissedParseWarningsFor] =
+    useState<string | null>(null);
+
+  // Explicit opt-in OSV scan state (never auto-runs on load)
   const [isScanningOsv, setIsScanningOsv] = useState(false);
   const [osvProgress, setOsvProgress] = useState<OsvScanProgress | null>(null);
   const [osvResult, setOsvResult] = useState<OsvScanResult | null>(null);
   const [osvError, setOsvError] = useState<string | null>(null);
   const osvAbortRef = useRef<AbortController | null>(null);
 
-  // Explicit opt-in deps.dev metadata enrichment state (never runs automatically)
+  // Explicit opt-in deps.dev metadata enrichment state (never auto-runs)
   const [isEnrichingDepsDev, setIsEnrichingDepsDev] = useState(false);
   const [depsDevProgress, setDepsDevProgress] =
     useState<DepsDevEnrichProgress | null>(null);
@@ -116,6 +177,33 @@ export default function App() {
     useState<DepsDevEnrichmentResult | null>(null);
   const [depsDevError, setDepsDevError] = useState<string | null>(null);
   const depsDevAbortRef = useRef<AbortController | null>(null);
+
+  const pushToast = useCallback(
+    (
+      title: string,
+      detail?: string,
+      tone: ToastItem['tone'] = 'neutral',
+    ) => {
+      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, title, detail, tone }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, 4200);
+    },
+    [],
+  );
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const trackedFetch = useMemo(
+    () =>
+      createTrackedFetch((entry) => {
+        setNetworkEntries((prev) => [entry, ...prev].slice(0, 100));
+      }),
+    [],
+  );
 
   const resetRemoteLookups = useCallback(() => {
     if (osvAbortRef.current) {
@@ -143,6 +231,7 @@ export default function App() {
       clearWorkerError();
       resetRemoteLookups();
       setSelectedNodeId(null);
+      setDismissedParseWarningsFor(null);
 
       try {
         const result = await analyzeLockfile(
@@ -154,6 +243,14 @@ export default function App() {
         setMetrics(result.metrics);
         setAuditReport(result.auditReport);
         setSourceLabel(label);
+        setActiveRawContent(content);
+        setActiveFilename(filename);
+        setActiveView((prev) => (prev === 'diff' ? 'graph' : prev));
+        pushToast(
+          `Loaded ${result.graph.rootName}@${result.graph.rootVersion}`,
+          `${result.graph.nodes.length} packages · ${result.graph.format} · 100% local parse`,
+          'success',
+        );
       } catch (err) {
         const msg =
           err instanceof Error
@@ -162,7 +259,13 @@ export default function App() {
         setInputError(msg);
       }
     },
-    [analyzeLockfile, clearWorkerError, resetRemoteLookups, sbomCreator],
+    [
+      analyzeLockfile,
+      clearWorkerError,
+      pushToast,
+      resetRemoteLookups,
+      sbomCreator,
+    ],
   );
 
   // Re-run BSI compliance audit in Web Worker whenever sbomCreator changes
@@ -247,6 +350,7 @@ export default function App() {
 
       try {
         const fetched = await fetchPublicGitHubLockfile(repoInput, {
+          fetchImpl: trackedFetch,
           signal: controller.signal,
         });
         await runAnalysis(
@@ -268,7 +372,7 @@ export default function App() {
         setIsFetchingGitHub(false);
       }
     },
-    [clearWorkerError, runAnalysis],
+    [clearWorkerError, runAnalysis, trackedFetch],
   );
 
   const handleStartOsvScan = useCallback(async () => {
@@ -288,6 +392,7 @@ export default function App() {
 
     try {
       const result = await scanOsvVulnerabilities(graph.nodes, {
+        fetchImpl: trackedFetch,
         signal: controller.signal,
         onProgress: (p) => {
           if (!controller.signal.aborted) {
@@ -298,6 +403,11 @@ export default function App() {
 
       if (!controller.signal.aborted) {
         setOsvResult(result);
+        pushToast(
+          'OSV scan complete',
+          `${result.deduplicatedCount} unique finding${result.deduplicatedCount === 1 ? '' : 's'} across ${result.queriedPurls} PURLs`,
+          result.deduplicatedCount > 0 ? 'warning' : 'success',
+        );
       }
     } catch (err) {
       if (controller.signal.aborted) {
@@ -315,14 +425,15 @@ export default function App() {
       }
       setIsScanningOsv(false);
     }
-  }, [graph, isScanningOsv]);
+  }, [graph, isScanningOsv, pushToast, trackedFetch]);
 
   const handleAbortOsvScan = useCallback(() => {
     osvAbortRef.current?.abort();
     osvAbortRef.current = null;
     setIsScanningOsv(false);
     setOsvError('OSV vulnerability scan cancelled by user.');
-  }, []);
+    pushToast('OSV scan cancelled', undefined, 'neutral');
+  }, [pushToast]);
 
   const handleStartDepsDevEnrich = useCallback(async () => {
     if (!graph || graph.nodes.length === 0 || isEnrichingDepsDev) return;
@@ -337,6 +448,7 @@ export default function App() {
 
     try {
       const result = await enrichWithDepsDev(graph.nodes, {
+        fetchImpl: trackedFetch,
         signal: controller.signal,
         onProgress: (p) => {
           if (!controller.signal.aborted) {
@@ -354,6 +466,11 @@ export default function App() {
           }),
         );
         setDepsDevResult(result);
+        pushToast(
+          'deps.dev enrichment complete',
+          `${result.enrichedCount} of ${result.queriedCount} packages enriched`,
+          'success',
+        );
       }
     } catch (err) {
       if (controller.signal.aborted) {
@@ -371,14 +488,15 @@ export default function App() {
       }
       setIsEnrichingDepsDev(false);
     }
-  }, [graph, isEnrichingDepsDev, sbomCreator]);
+  }, [graph, isEnrichingDepsDev, pushToast, sbomCreator, trackedFetch]);
 
   const handleAbortDepsDevEnrich = useCallback(() => {
     depsDevAbortRef.current?.abort();
     depsDevAbortRef.current = null;
     setIsEnrichingDepsDev(false);
     setDepsDevError('deps.dev enrichment cancelled by user.');
-  }, []);
+    pushToast('deps.dev enrichment cancelled', undefined, 'neutral');
+  }, [pushToast]);
 
   const findings = useMemo(
     () => osvResult?.findings ?? [],
@@ -386,7 +504,11 @@ export default function App() {
   );
 
   // One stable SBOM serial per loaded graph so the separately downloaded VEX can BOM-Link to it.
-  const sbomSerialNumber = useMemo(() => `urn:uuid:${crypto.randomUUID()}`, [graph]);
+  const sbomSerialNumber = useMemo(
+    () => `urn:uuid:${crypto.randomUUID()}`,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [graph],
+  );
 
   const handleDownloadSbom = useCallback(() => {
     if (!graph) return;
@@ -395,8 +517,14 @@ export default function App() {
       serialNumber: sbomSerialNumber,
     });
     const base = sanitizeFilenameSegment(graph.rootName);
-    triggerJsonDownload(`${base}.cdx.sbom.json`, sbom);
-  }, [graph, sbomCreator, sbomSerialNumber]);
+    const filename = `${base}.cdx.sbom.json`;
+    triggerJsonDownload(filename, sbom);
+    pushToast(
+      'Downloaded CycloneDX 1.6 SBOM',
+      `${filename} · BSI §8.1.14 (0 vulnerabilities)`,
+      'success',
+    );
+  }, [graph, pushToast, sbomCreator, sbomSerialNumber]);
 
   const handleDownloadVex = useCallback(() => {
     if (!graph) return;
@@ -405,315 +533,667 @@ export default function App() {
       sbomSerialNumber,
     });
     const base = sanitizeFilenameSegment(graph.rootName);
-    triggerJsonDownload(`${base}.cdx.vex.json`, vex);
-  }, [findings, graph, sbomCreator, sbomSerialNumber]);
+    const filename = `${base}.cdx.vex.json`;
+    triggerJsonDownload(filename, vex);
+    pushToast(
+      'Downloaded Separate VEX JSON',
+      `${filename} · ${findings.length} advisor${findings.length === 1 ? 'y' : 'ies'} linked by BOM-Link`,
+      'success',
+    );
+  }, [findings, graph, pushToast, sbomCreator, sbomSerialNumber]);
 
-  const selectedNode = useMemo(() => {
-    if (!graph || !selectedNodeId) return null;
-    return graph.nodes.find((n) => n.id === selectedNodeId) ?? null;
-  }, [graph, selectedNodeId]);
+  const handleSelectNode = useCallback(
+    (nodeId: string | null, focusInGraph?: boolean) => {
+      setSelectedNodeId(nodeId);
+      if (nodeId && focusInGraph) {
+        setActiveView('graph');
+        setFocusRequestNonce((prev) => prev + 1);
+      }
+    },
+    [],
+  );
 
-  const selectedNodeFindings = useMemo(() => {
-    if (!selectedNodeId) return [];
-    return findings.filter((f) => f.packagePurl === selectedNodeId);
-  }, [findings, selectedNodeId]);
+  const handleFocusNodeInGraph = useCallback((nodeId: string) => {
+    setSelectedNodeId(nodeId);
+    setActiveView('graph');
+    setFocusRequestNonce((prev) => prev + 1);
+  }, []);
+
+  const handleNavigateView = useCallback(
+    (view: WorkspaceViewId) => {
+      if (view !== 'diff' && !graph) {
+        setActiveView('graph');
+        return;
+      }
+      setActiveView(view);
+    },
+    [graph],
+  );
+
+  const handleReturnWelcome = useCallback(() => {
+    setGraph(null);
+    setMetrics(null);
+    setAuditReport(null);
+    setSourceLabel(null);
+    setActiveRawContent(null);
+    setActiveFilename(null);
+    setSelectedNodeId(null);
+    setInputError(null);
+    clearWorkerError();
+    resetRemoteLookups();
+    setActiveView('graph');
+  }, [clearWorkerError, resetRemoteLookups]);
+
+  const handleOpenDiffDemo = useCallback(() => {
+    setActiveView('diff');
+    setAutoLoadDiffDemoToken((prev) => prev + 1);
+  }, []);
+
+  // Global keyboard shortcuts (⌘K/Ctrl+K, 1-5, ?, Escape)
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setIsShortcutsOpen(false);
+        setIsPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if (event.key === 'Escape') {
+        if (isPaletteOpen) {
+          setIsPaletteOpen(false);
+          return;
+        }
+        if (isShortcutsOpen) {
+          setIsShortcutsOpen(false);
+          return;
+        }
+        if (selectedNodeId) {
+          setSelectedNodeId(null);
+          return;
+        }
+        return;
+      }
+
+      if (isEditableElement(event.target)) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+      if (event.key === '?') {
+        event.preventDefault();
+        setIsPaletteOpen(false);
+        setIsShortcutsOpen((prev) => !prev);
+        return;
+      }
+
+      if (isPaletteOpen || isShortcutsOpen) return;
+
+      const viewMap: Record<string, WorkspaceViewId> = {
+        '1': 'graph',
+        '2': 'table',
+        '3': 'bsi',
+        '4': 'studio',
+        '5': 'diff',
+      };
+      const targetView = viewMap[event.key];
+      if (targetView) {
+        if (targetView !== 'diff' && !graph) return;
+        event.preventDefault();
+        setActiveView(targetView);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [graph, isPaletteOpen, isShortcutsOpen, selectedNodeId]);
+
+  // Global window file drag-and-drop overlay
+  useEffect(() => {
+    const handleDragEnter = (event: DragEvent) => {
+      if (!eventHasFiles(event)) return;
+      event.preventDefault();
+      dragDepthRef.current += 1;
+      setIsWindowDragging(true);
+    };
+
+    const handleDragOver = (event: DragEvent) => {
+      if (!eventHasFiles(event)) return;
+      event.preventDefault();
+    };
+
+    const handleDragLeave = (event: DragEvent) => {
+      if (!eventHasFiles(event)) return;
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) {
+        setIsWindowDragging(false);
+      }
+    };
+
+    const resetOverlayCapture = () => {
+      dragDepthRef.current = 0;
+      setIsWindowDragging(false);
+    };
+
+    const handleWindowDrop = (event: DragEvent) => {
+      if (!eventHasFiles(event)) return;
+      event.preventDefault();
+      dragDepthRef.current = 0;
+      setIsWindowDragging(false);
+      const file = event.dataTransfer?.files?.[0];
+      if (file) {
+        void handleFileSelected(file);
+      }
+    };
+
+    window.addEventListener('dragenter', handleDragEnter);
+    window.addEventListener('dragover', handleDragOver);
+    window.addEventListener('dragleave', handleDragLeave);
+    window.addEventListener('drop', resetOverlayCapture, true);
+    window.addEventListener('drop', handleWindowDrop);
+
+    return () => {
+      window.removeEventListener('dragenter', handleDragEnter);
+      window.removeEventListener('dragover', handleDragOver);
+      window.removeEventListener('dragleave', handleDragLeave);
+      window.removeEventListener('drop', resetOverlayCapture, true);
+      window.removeEventListener('drop', handleWindowDrop);
+    };
+  }, [handleFileSelected]);
 
   const activeError = inputError ?? workerError;
+  const isWelcomeVisible = !graph && activeView !== 'diff';
+  const showParseWarnings =
+    Boolean(graph && graph.parseWarnings.length > 0) &&
+    dismissedParseWarningsFor !== sourceLabel;
 
-  const depsDevPct =
-    depsDevProgress && depsDevProgress.total > 0
-      ? Math.min(
-          100,
-          Math.round((depsDevProgress.completed / depsDevProgress.total) * 100),
-        )
-      : 0;
+  const directCount = useMemo(
+    () => (graph ? graph.nodes.filter((n) => n.isDirect).length : 0),
+    [graph],
+  );
+  const transitiveCount = graph ? graph.nodes.length - directCount : 0;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="flex min-h-dvh flex-col overflow-x-hidden bg-[#08090c] text-[#f4f5f7] md:h-dvh md:overflow-hidden">
       <HeaderBar
-        hasGraph={Boolean(graph)}
+        graph={graph}
+        sourceLabel={sourceLabel}
+        activeView={activeView}
         vulnCount={findings.length}
+        hasScannedOsv={osvResult !== null}
+        isScanningOsv={isScanningOsv}
+        osvProgress={osvProgress}
+        isEnrichingDepsDev={isEnrichingDepsDev}
+        depsDevProgress={depsDevProgress}
+        depsDevResult={depsDevResult}
+        isAnalyzing={isAnalyzing}
+        isFetchingGitHub={isFetchingGitHub}
+        networkEntries={networkEntries}
+        onClearNetworkLog={() => setNetworkEntries([])}
+        onReturnWelcome={handleReturnWelcome}
+        onOpenCommandPalette={() => {
+          setIsShortcutsOpen(false);
+          setIsPaletteOpen(true);
+        }}
+        onNavigateView={handleNavigateView}
+        onFileSelected={handleFileSelected}
+        onLoadDemo={handleLoadDemo}
+        onLoadGitHub={handleLoadGitHub}
+        onStartOsvScan={handleStartOsvScan}
+        onAbortOsvScan={handleAbortOsvScan}
+        onStartDepsDevEnrich={handleStartDepsDevEnrich}
+        onAbortDepsDevEnrich={handleAbortDepsDevEnrich}
         onDownloadSbom={handleDownloadSbom}
         onDownloadVex={handleDownloadVex}
       />
 
-      <main className="mx-auto max-w-[1600px] space-y-4 px-4 py-4 sm:px-6 sm:py-5">
-        <LockfileInputBar
-          isAnalyzing={isAnalyzing}
-          isFetchingGitHub={isFetchingGitHub}
-          sourceLabel={sourceLabel}
-          graph={graph}
-          metrics={metrics}
-          auditReport={auditReport}
-          vulnCount={findings.length}
-          hasScannedOsv={osvResult !== null}
-          onFileSelected={handleFileSelected}
-          onLoadDemo={handleLoadDemo}
-          onLoadGitHub={handleLoadGitHub}
-        />
+      {/* Slim Hairline Notification Strip (when inside workbench or diff) */}
+      {!isWelcomeVisible &&
+        (activeError ||
+          osvError ||
+          depsDevError ||
+          showParseWarnings ||
+          (osvResult && osvResult.warnings.length > 0) ||
+          (depsDevResult && depsDevResult.warnings.length > 0)) && (
+          <div className="shrink-0 space-y-1.5 border-b border-white/[0.08] bg-[#0d0f14] px-3 py-2 sm:px-4">
+            {activeError && (
+              <ErrorBanner
+                title="Lockfile Load Error"
+                message={activeError}
+                tone="error"
+                onDismiss={() => {
+                  setInputError(null);
+                  clearWorkerError();
+                }}
+              />
+            )}
+            {osvError && (
+              <ErrorBanner
+                title="OSV.dev Notice"
+                message={osvError}
+                tone="error"
+                onDismiss={() => setOsvError(null)}
+              />
+            )}
+            {depsDevError && (
+              <ErrorBanner
+                title="deps.dev Notice"
+                message={depsDevError}
+                tone="error"
+                onDismiss={() => setDepsDevError(null)}
+              />
+            )}
+            {showParseWarnings && graph && (
+              <ErrorBanner
+                title={`Parser Notices (${graph.parseWarnings.length})`}
+                message={
+                  graph.parseWarnings.slice(0, 3).join(' · ') +
+                  (graph.parseWarnings.length > 3
+                    ? ` (+${graph.parseWarnings.length - 3} more)`
+                    : '')
+                }
+                tone="warning"
+                onDismiss={() =>
+                  setDismissedParseWarningsFor(sourceLabel ?? '__active__')
+                }
+              />
+            )}
+            {!isScanningOsv &&
+              osvResult &&
+              osvResult.warnings.length > 0 && (
+                <ErrorBanner
+                  title="OSV.dev Warnings"
+                  message={osvResult.warnings.slice(0, 3).join(' · ')}
+                  tone="warning"
+                />
+              )}
+            {!isEnrichingDepsDev &&
+              depsDevResult &&
+              depsDevResult.warnings.length > 0 && (
+                <ErrorBanner
+                  title={`deps.dev Notices (${depsDevResult.warnings.length})`}
+                  message={
+                    depsDevResult.warnings.slice(0, 2).join(' · ') +
+                    (depsDevResult.warnings.length > 2
+                      ? ` (+${depsDevResult.warnings.length - 2} more)`
+                      : '')
+                  }
+                  tone="warning"
+                />
+              )}
+          </div>
+        )}
 
-        {activeError && (
-          <ErrorBanner
-            title="Lockfile Load / Parse Error"
-            message={activeError}
-            variant="error"
-            onDismiss={() => {
+      {/* Main Spatial Area */}
+      {isWelcomeVisible ? (
+        <main className="flex-1 overflow-y-auto overflow-x-hidden">
+          <WelcomeStage
+            isAnalyzing={isAnalyzing}
+            isFetchingGitHub={isFetchingGitHub}
+            errorMessage={activeError}
+            onDismissError={() => {
               setInputError(null);
               clearWorkerError();
             }}
+            onFileSelected={handleFileSelected}
+            onLoadDemo={handleLoadDemo}
+            onLoadGitHub={handleLoadGitHub}
+            onOpenDiffDemo={handleOpenDiffDemo}
+            onOpenCommandPalette={() => setIsPaletteOpen(true)}
           />
-        )}
-
-        {graph && graph.parseWarnings.length > 0 && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-950/25 px-3.5 py-2.5 text-xs text-amber-200">
-            <FileWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <p className="font-medium">
-                Parser Notices ({graph.parseWarnings.length})
-              </p>
-              <p className="break-words text-[11px] text-amber-200/85">
-                {graph.parseWarnings.slice(0, 3).join(' · ')}
-                {graph.parseWarnings.length > 3
-                  ? ` (+${graph.parseWarnings.length - 3} more)`
-                  : ''}
-              </p>
-            </div>
-          </div>
-        )}
-
-        {graph && (
-          <div className="space-y-2.5">
-            <OsvScanControls
-              hasGraph={Boolean(graph)}
-              packageCount={graph.nodes.length}
-              isScanning={isScanningOsv}
-              progress={osvProgress}
-              scanResult={osvResult}
-              scanError={osvError}
-              onStartScan={handleStartOsvScan}
-              onAbortScan={handleAbortOsvScan}
-              onDismissError={() => setOsvError(null)}
-            />
-
-            {/* Explicit Opt-In deps.dev Metadata Enrichment Control */}
-            <section
-              aria-label="Opt-In deps.dev Metadata Enrichment"
-              className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-3"
-            >
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    disabled={graph.nodes.length === 0 || isEnrichingDepsDev}
-                    onClick={handleStartDepsDevEnrich}
-                    className="inline-flex items-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25 disabled:cursor-not-allowed disabled:border-slate-800 disabled:bg-slate-900 disabled:text-slate-500"
-                  >
-                    {isEnrichingDepsDev ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-cyan-300" />
-                    ) : (
-                      <Tags className="h-4 w-4 text-cyan-300" />
-                    )}
-                    <span>Enrich Licenses &amp; Repo URLs via deps.dev</span>
-                  </button>
-
-                  {isEnrichingDepsDev && (
-                    <button
-                      type="button"
-                      onClick={handleAbortDepsDevEnrich}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-medium text-rose-200 transition hover:bg-rose-500/25"
-                    >
-                      <StopCircle className="h-4 w-4 text-rose-300" />
-                      <span>Cancel / Abort</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                  {isEnrichingDepsDev && depsDevProgress && (
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[11px] text-cyan-300">
-                        deps.dev {depsDevProgress.completed}/
-                        {depsDevProgress.total}
-                      </span>
-                      <div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-800">
-                        <div
-                          className="h-full bg-cyan-400 transition-all duration-200"
-                          style={{ width: `${depsDevPct}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {!isEnrichingDepsDev && depsDevResult && (
-                    <div className="flex flex-wrap items-center gap-2 rounded-md border border-slate-800 bg-slate-950/70 px-2.5 py-1 font-mono text-[11px] text-slate-300">
-                      <ShieldCheck className="h-3.5 w-3.5 text-cyan-400" />
-                      <span>
-                        {depsDevResult.queriedCount} queried ·{' '}
-                        <strong className="text-slate-100">
-                          {depsDevResult.enrichedCount}
-                        </strong>{' '}
-                        enriched · +
-                        {Object.keys(depsDevResult.enrichedLicenses).length}{' '}
-                        licenses · +
-                        {Object.keys(depsDevResult.enrichedRepoUrls).length}{' '}
-                        repos
-                      </span>
-                    </div>
-                  )}
-
-                  {!isEnrichingDepsDev && !depsDevResult && (
-                    <span className="text-[11px] text-slate-500">
-                      Optional opt-in only. Updates BSI SPDX license coverage &amp;
-                      CycloneDX SBOM VCS links without overwriting lockfile
-                      licenses.
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {depsDevError && (
-                <ErrorBanner
-                  title="deps.dev Enrichment Notice"
-                  message={depsDevError}
-                  variant="error"
-                  onDismiss={() => setDepsDevError(null)}
-                />
-              )}
-
-              {!isEnrichingDepsDev &&
-                depsDevResult &&
-                depsDevResult.warnings.length > 0 && (
-                  <ErrorBanner
-                    title={`deps.dev Lookup Notices (${depsDevResult.warnings.length})`}
-                    message={
-                      depsDevResult.warnings.slice(0, 3).join(' · ') +
-                      (depsDevResult.warnings.length > 3
-                        ? ` (+${depsDevResult.warnings.length - 3} more)`
-                        : '')
-                    }
-                    variant="warning"
-                  />
-                )}
-            </section>
-          </div>
-        )}
-
-        <section aria-label="Workspace" className="space-y-3">
-          {/* Responsive Tab Bar — always visible so Compare Lockfiles is reachable immediately */}
-          <div
-            role="tablist"
-            aria-label="Analysis Views"
-            className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 p-1.5"
+        </main>
+      ) : (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row md:overflow-hidden">
+          {/* Desktop Left 56px Slim Activity Rail */}
+          <aside
+            aria-label="Workbench Views"
+            className="hidden w-14 shrink-0 flex-col items-center justify-between border-r border-white/[0.08] bg-[#0d0f14] py-2 md:flex"
           >
-            {WORKSPACE_TABS.map((tab) => {
-              const isActive = activeTab === tab.id;
+            <nav className="flex w-full flex-col items-center gap-1">
+              {RAIL_ITEMS.map((item) => {
+                const isActive = activeView === item.id;
+                const isDisabled = item.requiresGraph && !graph;
+                const Icon =
+                  item.id === 'graph'
+                    ? Network
+                    : item.id === 'table'
+                      ? Table2
+                      : item.id === 'bsi'
+                        ? ShieldCheck
+                        : item.id === 'studio'
+                          ? FileCode2
+                          : GitCompareArrows;
+
+                const hasVulnBadge =
+                  (item.id === 'graph' || item.id === 'table') &&
+                  findings.length > 0;
+                const hasBsiReady =
+                  item.id === 'bsi' && auditReport && auditReport.overallScore >= 80;
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={isDisabled}
+                    onClick={() => handleNavigateView(item.id)}
+                    title={`${item.label} (${item.shortcut})`}
+                    aria-label={item.label}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`group relative flex h-10 w-11 items-center justify-center rounded-md transition ${
+                      isActive
+                        ? 'bg-[#181c26] text-[#f4f5f7]'
+                        : isDisabled
+                          ? 'cursor-not-allowed text-[#6b7280]/40'
+                          : 'text-[#9ca3af] hover:bg-white/[0.04] hover:text-[#f4f5f7]'
+                    }`}
+                  >
+                    {isActive && (
+                      <span
+                        className="absolute left-0 top-2 bottom-2 w-0.5 rounded-r bg-[#2dd4bf]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Icon className="h-[18px] w-[18px]" />
+                    {hasVulnBadge && (
+                      <span
+                        className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#f43f5e]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {hasBsiReady && (
+                      <span
+                        className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#2dd4bf]"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="flex w-full flex-col items-center gap-1 border-t border-white/[0.08] pt-2">
+              <button
+                type="button"
+                onClick={() => setIsShortcutsOpen(true)}
+                title="Keyboard Shortcuts (?)"
+                aria-label="Keyboard Shortcuts"
+                className="flex h-9 w-10 items-center justify-center rounded-md text-[#9ca3af] transition hover:bg-white/[0.04] hover:text-[#f4f5f7]"
+              >
+                <Keyboard className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleReturnWelcome}
+                title="Return to Welcome Stage & Load Lockfile"
+                aria-label="Return to Welcome Stage"
+                className="flex h-9 w-10 items-center justify-center rounded-md text-[#9ca3af] transition hover:bg-white/[0.04] hover:text-[#f4f5f7]"
+              >
+                <UploadCloud className="h-4 w-4" />
+              </button>
+            </div>
+          </aside>
+
+          {/* Mobile Compact 5-View Switcher (<md) */}
+          <nav
+            aria-label="Mobile View Switcher"
+            className="grid shrink-0 grid-cols-5 border-b border-white/[0.08] bg-[#0d0f14] px-1 py-1 md:hidden"
+          >
+            {RAIL_ITEMS.map((item) => {
+              const isActive = activeView === item.id;
+              const isDisabled = item.requiresGraph && !graph;
               const Icon =
-                tab.id === 'graph'
+                item.id === 'graph'
                   ? Network
-                  : tab.id === 'table'
+                  : item.id === 'table'
                     ? Table2
-                    : tab.id === 'bsi'
+                    : item.id === 'bsi'
                       ? ShieldCheck
-                      : GitCompareArrows;
+                      : item.id === 'studio'
+                        ? FileCode2
+                        : GitCompareArrows;
 
               return (
                 <button
-                  key={tab.id}
+                  key={item.id}
                   type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                  disabled={isDisabled}
+                  onClick={() => handleNavigateView(item.id)}
+                  className={`flex flex-col items-center justify-center gap-0.5 rounded py-1 text-[10px] font-medium transition ${
                     isActive
-                      ? 'border border-cyan-500/40 bg-cyan-500/15 text-cyan-100 shadow-sm'
-                      : 'border border-transparent text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
+                      ? 'bg-[#181c26] text-[#2dd4bf]'
+                      : isDisabled
+                        ? 'cursor-not-allowed text-[#6b7280]/40'
+                        : 'text-[#9ca3af] hover:text-[#f4f5f7]'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden sm:inline">{tab.label}</span>
-                  <span className="sm:hidden">{tab.shortLabel}</span>
-                  {tab.id === 'bsi' && auditReport && (
-                    <span className="rounded bg-slate-950 px-1.5 py-0.2 font-mono text-[10px] text-slate-300">
-                      {auditReport.overallScore}%
-                    </span>
-                  )}
-                  {tab.id === 'table' && graph && (
-                    <span className="rounded bg-slate-950 px-1.5 py-0.2 font-mono text-[10px] text-slate-300">
-                      {graph.nodes.length}
-                    </span>
-                  )}
+                  <Icon className="h-3.5 w-3.5" />
+                  <span className="truncate">{item.shortLabel}</span>
                 </button>
               );
             })}
-          </div>
+          </nav>
 
-          {activeTab === 'diff' ? (
-            <DiffView />
-          ) : graph && metrics && auditReport ? (
+          {/* Center Primary Workspace + Docked Right Inspector */}
+          <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+            {activeView === 'diff' ? (
+              <div className="h-full w-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5">
+                <DiffView
+                  activeGraph={graph}
+                  activeRawContent={activeRawContent}
+                  activeFilename={activeFilename}
+                  autoLoadDemoToken={autoLoadDiffDemoToken}
+                />
+              </div>
+            ) : (
+              graph &&
+              metrics &&
+              auditReport && (
+                <>
+                  {activeView === 'graph' && (
+                    <div className="h-[540px] min-w-0 flex-1 overflow-hidden md:h-full">
+                      <SupplyChainGraph
+                        graph={graph}
+                        metrics={metrics}
+                        findings={findings}
+                        selectedNodeId={selectedNodeId}
+                        focusRequestNonce={focusRequestNonce}
+                        onSelectNode={(nodeId) =>
+                          handleSelectNode(nodeId, false)
+                        }
+                      />
+                    </div>
+                  )}
+
+                  {activeView === 'table' && (
+                    <div className="h-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5">
+                      <PackagesTable
+                        graph={graph}
+                        metrics={metrics}
+                        findings={findings}
+                        selectedNodeId={selectedNodeId}
+                        onSelectNode={(nodeId) =>
+                          handleSelectNode(nodeId, false)
+                        }
+                        onFocusNodeInGraph={handleFocusNodeInGraph}
+                      />
+                    </div>
+                  )}
+
+                  {activeView === 'bsi' && (
+                    <div className="h-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5">
+                      <BsiAuditPanel
+                        graph={graph}
+                        report={auditReport}
+                        findings={findings}
+                        sbomCreator={sbomCreator}
+                        onChangeSbomCreator={setSbomCreator}
+                        isEnrichingDepsDev={isEnrichingDepsDev}
+                        depsDevProgress={depsDevProgress}
+                        depsDevResult={depsDevResult}
+                        onTriggerDepsDevEnrich={handleStartDepsDevEnrich}
+                        onAbortDepsDevEnrich={handleAbortDepsDevEnrich}
+                        onOpenStudio={() => setActiveView('studio')}
+                        onDownloadSbom={handleDownloadSbom}
+                        onDownloadVex={handleDownloadVex}
+                      />
+                    </div>
+                  )}
+
+                  {activeView === 'studio' && (
+                    <div className="h-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5">
+                      <SbomVexStudio
+                        graph={graph}
+                        findings={findings}
+                        sbomCreator={sbomCreator}
+                        onChangeSbomCreator={setSbomCreator}
+                        onDownloadSbom={handleDownloadSbom}
+                        onDownloadVex={handleDownloadVex}
+                        onNotify={pushToast}
+                      />
+                    </div>
+                  )}
+
+                  {(activeView === 'graph' || activeView === 'table') && (
+                    <NodeInspectorDrawer
+                      graph={graph}
+                      metrics={metrics}
+                      findings={findings}
+                      selectedNodeId={selectedNodeId}
+                      onSelectNode={(nodeId, flyToGraph) =>
+                        handleSelectNode(nodeId, flyToGraph)
+                      }
+                      onClose={() => setSelectedNodeId(null)}
+                      onNotify={pushToast}
+                    />
+                  )}
+                </>
+              )
+            )}
+          </main>
+        </div>
+      )}
+
+      {/* Slim 28px Bottom IDE Status Bar (desktop) */}
+      <footer className="hidden h-7 shrink-0 items-center justify-between border-t border-white/[0.08] bg-[#0d0f14] px-3.5 font-mono text-[11px] text-[#9ca3af] md:flex tabular">
+        <div className="flex min-w-0 items-center gap-3">
+          {graph && metrics && auditReport ? (
             <>
-              {activeTab === 'graph' && (
-                <SupplyChainGraph
-                  graph={graph}
-                  metrics={metrics}
-                  findings={findings}
-                  selectedNodeId={selectedNodeId}
-                  onSelectNode={setSelectedNodeId}
-                />
-              )}
-
-              {activeTab === 'table' && (
-                <PackagesTable
-                  graph={graph}
-                  metrics={metrics}
-                  findings={findings}
-                  selectedNodeId={selectedNodeId}
-                  onSelectNode={setSelectedNodeId}
-                />
-              )}
-
-              {activeTab === 'bsi' && (
-                <BsiAuditPanel
-                  graph={graph}
-                  auditReport={auditReport}
-                  findings={findings}
-                  sbomCreator={sbomCreator}
-                  onSbomCreatorChange={setSbomCreator}
-                />
-              )}
+              <span className="inline-flex items-center gap-1.5 text-[#f4f5f7]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#2dd4bf]" />
+                {graph.format}
+              </span>
+              <span className="text-white/[0.15]">|</span>
+              <span>
+                {graph.nodes.length} pkgs · {directCount} direct ·{' '}
+                {transitiveCount} transitive
+              </span>
+              <span className="text-white/[0.15]">|</span>
+              <span>max depth D{metrics.maxDepth}</span>
+              <span className="text-white/[0.15]">|</span>
+              <span>{metrics.duplicatePackages.length} dupes</span>
+              <span className="text-white/[0.15]">|</span>
+              <span
+                className={
+                  auditReport.overallScore >= 80
+                    ? 'text-[#34d399]'
+                    : 'text-[#fde047]'
+                }
+              >
+                BSI {auditReport.overallScore}%
+              </span>
+              <span className="text-white/[0.15]">|</span>
+              <span
+                className={
+                  osvResult
+                    ? findings.length > 0
+                      ? 'text-[#fda4af]'
+                      : 'text-[#34d399]'
+                    : 'text-[#6b7280]'
+                }
+              >
+                {osvResult
+                  ? `OSV: ${findings.length} finding${findings.length === 1 ? '' : 's'}`
+                  : 'OSV: not scanned'}
+              </span>
             </>
           ) : (
-            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/30 px-6 py-14 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-cyan-400">
-                <UploadCloud className="h-6 w-6" />
-              </div>
-              <h2 className="mt-4 text-base font-semibold text-slate-100">
-                Load a lockfile to map supply-chain paths &amp; audit EU CRA
-                readiness
-              </h2>
-              <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-slate-400">
-                Everything parses locally inside a dedicated Web Worker. Try{' '}
-                <strong className="text-amber-300">npm Vulnerable Demo</strong>,{' '}
-                <strong className="text-cyan-300">pnpm v9 Demo</strong>, or{' '}
-                <strong className="text-emerald-300">Cargo.lock Demo</strong>{' '}
-                above, drop your own lockfile, load a public GitHub repository,
-                or open <strong className="text-cyan-300">Compare Lockfiles</strong>{' '}
-                above.
-              </p>
-            </div>
+            <span className="inline-flex items-center gap-1.5 text-[#9ca3af]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#34d399]" />
+              {activeView === 'diff'
+                ? 'PR Lockfile Diff · Local Web Worker ready'
+                : 'Local-first sandbox · Zero automatic outbound network calls'}
+            </span>
           )}
-        </section>
-      </main>
+        </div>
 
-      {graph && metrics && (
-        <NodeInspectorDrawer
-          graph={graph}
-          metrics={metrics}
-          node={selectedNode}
-          findings={selectedNodeFindings}
-          onClose={() => setSelectedNodeId(null)}
-          onSelectNode={setSelectedNodeId}
-        />
+        <div className="flex shrink-0 items-center gap-3 text-[#6b7280]">
+          <button
+            type="button"
+            onClick={() => setIsPaletteOpen(true)}
+            className="transition hover:text-[#f4f5f7]"
+          >
+            ⌘K Palette
+          </button>
+          <span>·</span>
+          <button
+            type="button"
+            onClick={() => setIsShortcutsOpen(true)}
+            className="transition hover:text-[#f4f5f7]"
+          >
+            ? Shortcuts
+          </button>
+        </div>
+      </footer>
+
+      {/* Global Window Drag-and-Drop Precision Reticle */}
+      {isWindowDragging && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#08090c]/85 p-6 backdrop-blur-md"
+        >
+          <div className="animate-lp-fade-up flex max-w-md flex-col items-center gap-3 rounded-xl border border-dashed border-[#2dd4bf]/60 bg-[#12151c]/95 px-8 py-7 text-center shadow-2xl">
+            <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#2dd4bf]/30 bg-[#2dd4bf]/10 text-[#2dd4bf]">
+              <UploadCloud className="h-5 w-5" />
+            </div>
+            <p className="font-display text-sm font-semibold text-[#f4f5f7]">
+              Drop package-lock.json, pnpm-lock.yaml, or Cargo.lock
+            </p>
+            <p className="font-mono text-[11px] text-[#9ca3af]">
+              100% Local Web Worker Parse · Zero bytes uploaded
+            </p>
+          </div>
+        </div>
       )}
+
+      {/* Global ⌘K Command Palette */}
+      <CommandPalette
+        isOpen={isPaletteOpen}
+        onClose={() => setIsPaletteOpen(false)}
+        graph={graph}
+        findings={findings}
+        activeView={activeView}
+        onNavigateView={handleNavigateView}
+        onSelectNode={(nodeId, focusInGraph) =>
+          handleSelectNode(nodeId, focusInGraph)
+        }
+        onLoadDemo={handleLoadDemo}
+        onTriggerOsvScan={handleStartOsvScan}
+        onTriggerDepsDevEnrich={handleStartDepsDevEnrich}
+        onDownloadSbom={handleDownloadSbom}
+        onDownloadVex={handleDownloadVex}
+        onOpenDiffDemo={handleOpenDiffDemo}
+        onOpenShortcuts={() => {
+          setIsPaletteOpen(false);
+          setIsShortcutsOpen(true);
+        }}
+      />
+
+      {/* Keyboard Shortcuts Modal */}
+      <ShortcutsModal
+        isOpen={isShortcutsOpen}
+        onClose={() => setIsShortcutsOpen(false)}
+      />
+
+      {/* Floating Toast Stack */}
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }
