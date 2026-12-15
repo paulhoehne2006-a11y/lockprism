@@ -8,7 +8,7 @@ These binding rules apply to all contributors and coding agents (Antigravity, Cl
    - Browser application built with **React 19**, **TypeScript (`strict: true`)**, **Vite**, and **Tailwind CSS v4** (`@tailwindcss/vite`).
    - Shared pure TypeScript core in `src/core/` MUST have **zero DOM, `window`, `document`, or browser-only imports** so every parser, graph analyzer, CVSS calculator, OSV/deps.dev client, diff engine, BSI auditor, and CycloneDX exporter runs identically in both the browser Web Worker and the **Node 22+ CLI** (`src/cli/`).
 2. **Zero Backend Server & Local-First Privacy**:
-   - There is **zero backend server**.
+   - There is **zero backend server**, with one exception: the stateless Cloudflare Worker in `auth-worker/` that only exchanges a GitHub App OAuth code (+ PKCE verifier) for a user access token. It stores nothing, logs no tokens/codes, accepts requests only from the configured LockPrism origin(s) and never sees lockfile contents.
    - **Never** upload raw lockfile contents to any third-party service.
    - Only optional, explicit user-triggered CORS network calls are allowed:
      1. `https://api.osv.dev/v1/querybatch` (strictly chunked to `<= 1000` PURLs per request) and `https://api.osv.dev/v1/vulns/{id}` (concurrency cap `<= 6`).
