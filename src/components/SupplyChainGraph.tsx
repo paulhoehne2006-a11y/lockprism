@@ -800,7 +800,7 @@ function GraphCanvasInner({
       return;
     }
     const timer = window.setTimeout(() => {
-      void fitView({ padding: 0.18, duration: 220 });
+      void fitView({ padding: 0.18, maxZoom: 1.1, duration: 220 });
     }, 35);
     return () => window.clearTimeout(timer);
   }, [
@@ -1035,7 +1035,7 @@ function GraphCanvasInner({
 
             <button
               type="button"
-              onClick={() => void fitView({ padding: 0.18, duration: 240 })}
+              onClick={() => void fitView({ padding: 0.18, maxZoom: 1.1, duration: 240 })}
               title={t.graph.fitTitle}
               aria-label={t.graph.fitTitle}
               className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-white/[0.08] bg-[#13161d] px-2 text-xs font-medium text-[#9ca3af] transition hover:border-white/[0.15] hover:bg-[#191d26] hover:text-[#f3f4f6]"
@@ -1142,6 +1142,7 @@ function GraphCanvasInner({
           onNodeMouseLeave={handleNodeMouseLeave}
           onPaneClick={handlePaneClick}
           fitView
+          fitViewOptions={{ padding: 0.18, maxZoom: 1.1 }}
           minZoom={0.12}
           maxZoom={2.2}
           proOptions={{ hideAttribution: false }}

@@ -3,8 +3,10 @@ import {
   AlertCircle,
   FileCheck2,
   FileCode2,
+  FolderGit2,
   GitBranch,
   GitCompareArrows,
+  KeyRound,
   Loader2,
   Lock,
   Route,
@@ -12,7 +14,9 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import type { GitHubUser } from '../core/github';
 import { useT } from '../i18n';
+import { Badge } from './Badge';
 
 export type DemoKind = 'npm' | 'pnpm' | 'cargo';
 
@@ -25,6 +29,8 @@ export interface WelcomeStageProps {
   onLoadDemo: (kind: DemoKind) => void;
   onLoadGitHub: (repoInput: string) => void;
   onOpenDiffDemo: () => void;
+  githubUser: GitHubUser | null;
+  onOpenGitHub: () => void;
 }
 
 export function WelcomeStage({
@@ -36,6 +42,8 @@ export function WelcomeStage({
   onLoadDemo,
   onLoadGitHub,
   onOpenDiffDemo,
+  githubUser,
+  onOpenGitHub,
 }: WelcomeStageProps) {
   const { t } = useT();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -200,40 +208,103 @@ export function WelcomeStage({
           </div>
         </div>
 
-        {/* Secondary Actions: GitHub Fetch & Example Lockfiles */}
+        {/* Secondary Actions: GitHub Card & Example Lockfiles */}
         <div className="mt-5 w-full space-y-4">
-          <form
-            onSubmit={handleGitHubSubmit}
-            className="flex flex-col gap-2 sm:flex-row sm:items-center"
-          >
-            <div className="relative min-w-0 flex-1">
-              <GitBranch className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#717887]" />
-              <input
-                type="text"
-                value={repoInput}
-                onChange={(e) => setRepoInput(e.target.value)}
-                placeholder={t.welcome.githubPlaceholder}
-                aria-label={t.welcome.githubAria}
-                data-focus-ring="inset"
-                disabled={busy}
-                className="h-9 w-full rounded-[6px] border border-white/[0.08] bg-[#0e1015] pl-8 pr-3 font-mono text-xs text-[#f3f4f6] placeholder:font-sans placeholder:text-[#717887] transition hover:border-white/[0.14] focus:border-[#26b5a4] disabled:opacity-50"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={busy || repoInput.trim().length === 0}
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#13161d] px-3.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.18] hover:bg-[#191d26] hover:text-[#f3f4f6] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {isFetchingGitHub ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#26b5a4]" />
-                  <span>{t.welcome.githubFetching}</span>
-                </>
-              ) : (
-                <span>{t.welcome.githubButton}</span>
+          <div className="w-full rounded-[8px] border border-white/[0.08] bg-[#0e1015] p-4 text-left">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] border border-white/[0.08] bg-[#13161d] text-[#9ca3af]">
+                  <GitBranch className="h-3.5 w-3.5" />
+                </span>
+                <span className="text-xs font-medium text-[#f3f4f6]">
+                  {t.welcome.githubCardTitle}
+                </span>
+              </div>
+              {githubUser && (
+                <Badge tone="accent" mono className="max-w-[180px] overflow-hidden">
+                  <span className="truncate">@{githubUser.login}</span>
+                </Badge>
               )}
-            </button>
-          </form>
+            </div>
+
+            <div className="mt-3.5 space-y-3">
+              {/* Option 1: Public raw fetch */}
+              <form onSubmit={handleGitHubSubmit} className="space-y-1.5">
+                <label
+                  htmlFor="welcome-github-repo-input"
+                  className="block text-[11px] font-medium text-[#9ca3af]"
+                >
+                  {t.welcome.githubPasteLabel}
+                </label>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="relative min-w-0 flex-1">
+                    <GitBranch className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#717887]" />
+                    <input
+                      id="welcome-github-repo-input"
+                      type="text"
+                      value={repoInput}
+                      onChange={(e) => setRepoInput(e.target.value)}
+                      placeholder={t.welcome.githubPlaceholder}
+                      aria-label={t.welcome.githubAria}
+                      data-focus-ring="inset"
+                      disabled={busy}
+                      className="h-9 w-full rounded-[6px] border border-white/[0.08] bg-[#13161d] pl-8 pr-3 font-mono text-xs text-[#f3f4f6] placeholder:font-sans placeholder:text-[#717887] transition hover:border-white/[0.14] focus:border-[#26b5a4] disabled:opacity-50"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={busy || repoInput.trim().length === 0}
+                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#13161d] px-3.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.18] hover:bg-[#191d26] hover:text-[#f3f4f6] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {isFetchingGitHub ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#26b5a4]" />
+                        <span>{t.welcome.githubFetching}</span>
+                      </>
+                    ) : (
+                      <span>{t.welcome.githubButton}</span>
+                    )}
+                  </button>
+                </div>
+              </form>
+
+              {/* Option 2: Connect token / Browse repositories */}
+              <div className="flex flex-col gap-2.5 border-t border-white/[0.06] pt-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#d1d5db]">
+                    {t.welcome.githubConnectLabel}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] text-[#717887]">
+                    {githubUser
+                      ? t.welcome.githubConnectedHint(githubUser.login)
+                      : t.welcome.githubConnectHint}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onOpenGitHub}
+                  className={`inline-flex h-9 w-full shrink-0 items-center justify-center gap-1.5 rounded-[6px] border px-3.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto ${
+                    githubUser
+                      ? 'border-[#26b5a4]/35 bg-[#26b5a4]/10 text-[#62d4c5] hover:border-[#26b5a4]/55 hover:bg-[#26b5a4]/16'
+                      : 'border-white/[0.12] bg-[#13161d] text-[#f3f4f6] hover:border-white/[0.22] hover:bg-[#191d26]'
+                  }`}
+                >
+                  {githubUser ? (
+                    <>
+                      <FolderGit2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>{t.welcome.githubBrowseButton}</span>
+                    </>
+                  ) : (
+                    <>
+                      <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#9ca3af]" />
+                      <span>{t.welcome.githubConnectButton}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
 
           <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-2 text-xs">
             <span className="text-[#9ca3af]">{t.welcome.examplesLabel}:</span>
