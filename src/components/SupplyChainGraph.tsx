@@ -18,7 +18,10 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  useNodesInitialized,
+  useNodesState,
   useReactFlow,
+  useUpdateNodeInternals,
   type Edge,
   type Node,
   type NodeProps,
@@ -790,8 +793,46 @@ function GraphCanvasInner({
   const layoutedNodesRef = useRef<LockPrismFlowNode[]>(layoutedNodes);
   layoutedNodesRef.current = layoutedNodes;
 
+  // Structural identity of the current layout: changes only when the set of
+  // visible nodes or the direction changes, not on hover/selection styling.
+  const layoutKey = useMemo(
+    () => `${direction}|${layoutedNodes.map((n) => n.id).join(',')}`,
+    [direction, layoutedNodes],
+  );
+
+  // Nodes live in React Flow state so users can drag them and React Flow can
+  // keep measured sizes. Styling updates (hover, selection) keep the current
+  // positions; a structural change resets to the fresh dagre layout.
+  const [nodes, setNodes, onNodesChange] = useNodesState<LockPrismFlowNode>(layoutedNodes);
+  const appliedLayoutKeyRef = useRef(layoutKey);
+  // Layout key of the nodes currently held in React Flow state. Fitting waits
+  // until this catches up, so it never measures the previous layout.
+  const [nodesLayoutKey, setNodesLayoutKey] = useState(layoutKey);
   useEffect(() => {
-    if (layoutedNodes.length === 0) return;
+    const structural = appliedLayoutKeyRef.current !== layoutKey;
+    appliedLayoutKeyRef.current = layoutKey;
+    setNodesLayoutKey(layoutKey);
+    setNodes((prev) => {
+      if (structural) return layoutedNodes;
+      const prevById = new Map(prev.map((n) => [n.id, n]));
+      return layoutedNodes.map((n) => {
+        const p = prevById.get(n.id);
+        return p ? { ...n, position: p.position, measured: p.measured } : n;
+      });
+    });
+  }, [layoutKey, layoutedNodes, setNodes]);
+
+  const updateNodeInternals = useUpdateNodeInternals();
+  const nodesInitialized = useNodesInitialized();
+
+  // Re-fit only when the layout structure changes (filters, depth, direction,
+  // new graph) and after React Flow has measured the nodes, never on a plain
+  // selection change, which previously made the canvas jump.
+  const fittedLayoutKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (layoutedNodes.length === 0 || !nodesInitialized) return;
+    if (nodesLayoutKey !== layoutKey) return;
+    if (fittedLayoutKeyRef.current === layoutKey) return;
     if (
       focusRequestNonce > 0 &&
       focusRequestNonce !== lastHandledFocusNonceRef.current &&
@@ -799,20 +840,30 @@ function GraphCanvasInner({
     ) {
       return;
     }
-    const timer = window.setTimeout(() => {
-      void fitView({ padding: 0.18, maxZoom: 1.1, duration: 220 });
-    }, 35);
-    return () => window.clearTimeout(timer);
+    // Handles move between Right and Bottom when the direction flips.
+    updateNodeInternals(layoutedNodes.map((n) => n.id));
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        // Marked only once the fit really runs: a re-measure in between
+        // cancels this frame and the effect schedules it again.
+        fittedLayoutKeyRef.current = layoutKey;
+        void fitView({ padding: 0.18, maxZoom: 1.1, duration: 220 });
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
   }, [
-    depthFilter,
-    direction,
     fitView,
-    focusMode,
     focusRequestNonce,
-    graph,
-    layoutedNodes.length,
-    nodeLimit,
+    layoutKey,
+    layoutedNodes,
+    nodesInitialized,
+    nodesLayoutKey,
     selectedNodeId,
+    updateNodeInternals,
   ]);
 
   useEffect(() => {
@@ -1134,7 +1185,9 @@ function GraphCanvasInner({
         </div>
       ) : (
         <ReactFlow
-          nodes={layoutedNodes}
+          nodes={nodes}
+          onNodesChange={onNodesChange}
+          nodesConnectable={false}
           edges={flowEdges}
           nodeTypes={nodeTypes}
           onNodeClick={handleNodeClick}
