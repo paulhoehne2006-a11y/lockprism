@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Shield, Trash2, X } from 'lucide-react';
+import { useT, type Messages } from '../i18n';
+import { Badge, type BadgeTone } from './Badge';
 import type { NetworkAuditEntry } from './networkTracker';
 import { formatDurationMs } from './uiHelpers';
 
@@ -15,26 +17,55 @@ function formatByteSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function getStatusPillClass(status: NetworkAuditEntry['status']): string {
+function getStatusTone(status: NetworkAuditEntry['status']): BadgeTone {
   if (typeof status === 'number') {
-    if (status >= 200 && status < 300) {
-      return 'bg-[#34d399]/10 text-[#6ee7b7] border-[#34d399]/25';
-    }
-    if (status >= 400 && status < 500) {
-      return 'bg-[#eab308]/10 text-[#fde047] border-[#eab308]/25';
-    }
-    return 'bg-[#f43f5e]/10 text-[#fda4af] border-[#f43f5e]/25';
+    if (status >= 200 && status < 300) return 'accent';
+    if (status >= 400 && status < 500) return 'warning';
+    return 'danger';
   }
-  if (status === 'aborted') {
-    return 'bg-white/[0.05] text-[#9ca3af] border-white/[0.1]';
+  if (status === 'aborted') return 'neutral';
+  return 'danger';
+}
+
+function formatEntryNote(entry: NetworkAuditEntry, t: Messages): string {
+  switch (entry.purpose) {
+    case 'osv-querybatch': {
+      const match = /(\d+)\s+PURL/.exec(entry.note);
+      if (match) {
+        return t.network.notes.osvBatchCount(Number(match[1]));
+      }
+      return t.network.notes.osvBatchGeneric;
+    }
+    case 'osv-vuln': {
+      const segments = entry.pathname.split('/').filter(Boolean);
+      const id = segments[segments.length - 1];
+      if (!id) return t.network.notes.osvVulnGeneric;
+      try {
+        return t.network.notes.osvVulnId(decodeURIComponent(id));
+      } catch {
+        return t.network.notes.osvVulnId(id);
+      }
+    }
+    case 'deps-dev':
+      return t.network.notes.depsDev;
+    case 'github-raw': {
+      const segments = entry.pathname.split('/').filter(Boolean);
+      const file = segments[segments.length - 1];
+      return file
+        ? t.network.notes.githubFile(file)
+        : t.network.notes.githubGeneric;
+    }
+    case 'other':
+    default:
+      return t.network.notes.other(entry.host);
   }
-  return 'bg-[#f43f5e]/10 text-[#fda4af] border-[#f43f5e]/25';
 }
 
 export function NetworkAuditPopover({
   entries,
   onClear,
 }: NetworkAuditPopoverProps) {
+  const { t } = useT();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -95,27 +126,37 @@ export function NetworkAuditPopover({
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
-        title="Inspect outbound opt-in network audit log"
-        className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-2.5 py-1.5 font-mono text-[11px] transition tabular ${
+        aria-label={t.network.triggerTitle}
+        title={t.network.triggerTitle}
+        className={`inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border px-2 text-xs transition sm:px-2.5 tabular ${
           isOpen
-            ? 'border-white/[0.16] bg-[#181c26] text-[#f4f5f7]'
-            : 'border-white/[0.08] bg-[#12151c] text-[#9ca3af] hover:border-white/[0.16] hover:text-[#f4f5f7]'
+            ? 'border-white/[0.16] bg-[#191d26] text-[#f3f4f6]'
+            : 'border-white/[0.08] bg-[#13161d] text-[#9ca3af] hover:border-white/[0.15] hover:text-[#f3f4f6]'
         }`}
       >
         <span
-          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-            summary.count === 0 ? 'bg-[#34d399]' : 'bg-[#2dd4bf]'
-          }`}
+          className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#26b5a4]"
           aria-hidden="true"
         />
         {summary.count === 0 ? (
-          <span>
-            <span className="hidden sm:inline">Local · </span>0 reqs
-          </span>
+          <>
+            <span className="hidden sm:inline">{t.network.localZeroFull}</span>
+            <span className="font-mono text-[11px] sm:hidden">0</span>
+          </>
         ) : (
-          <span className="max-w-[140px] truncate sm:max-w-[240px]">
-            {summary.count} {summary.count === 1 ? 'req' : 'reqs'}
-            <span className="hidden sm:inline"> · {summary.hostSummary}</span>
+          <span className="max-w-[160px] truncate sm:max-w-[200px]">
+            <span className="sm:hidden font-mono text-[11px]">
+              {t.network.reqCountShort(summary.count)}
+            </span>
+            <span className="hidden sm:inline">
+              {t.network.reqCountFull(summary.count)}
+            </span>
+            {summary.hostSummary && (
+              <span className="hidden font-mono text-[11px] text-[#717887] xl:inline">
+                {' '}
+                · {summary.hostSummary}
+              </span>
+            )}
           </span>
         )}
       </button>
@@ -123,115 +164,119 @@ export function NetworkAuditPopover({
       {isOpen && (
         <div
           role="dialog"
-          aria-label="Live Network Audit Transparency Log"
-          className="animate-lp-fade-up absolute right-0 top-full z-50 mt-2 w-[min(456px,calc(100vw-1.5rem))] rounded-xl border border-white/[0.12] bg-[#10131a] shadow-2xl hairline-top"
+          aria-label={t.network.dialogAria}
+          className="animate-lp-fade-up absolute right-0 top-full z-50 mt-2 w-[min(440px,calc(100vw-1.5rem))] rounded-[8px] border border-white/[0.12] bg-[#13161d] shadow-xl shadow-black/60"
         >
-          {/* Header */}
           <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
             <div className="flex items-center gap-2">
-              <Shield className="h-4 w-4 text-[#2dd4bf]" />
-              <span className="font-display text-xs font-semibold tracking-tight text-[#f4f5f7]">
-                Outbound Network Audit
+              <Shield className="h-4 w-4 text-[#26b5a4]" />
+              <span className="text-xs font-semibold text-[#f3f4f6]">
+                {t.network.title}
               </span>
             </div>
             <button
               type="button"
               onClick={() => setIsOpen(false)}
-              aria-label="Close network audit log"
-              className="rounded-md p-1 text-[#6b7280] transition hover:bg-white/[0.06] hover:text-[#f4f5f7]"
+              aria-label={t.network.closeAria}
+              className="rounded-[6px] p-1 text-[#9ca3af] transition hover:bg-white/[0.06] hover:text-[#f3f4f6]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          {/* Proof Summary */}
-          <div className="space-y-1.5 border-b border-white/[0.08] bg-[#0d0f14]/80 px-4 py-3 text-[11px]">
+          <div className="space-y-1.5 border-b border-white/[0.08] bg-[#0e1015] px-4 py-3 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[#9ca3af]">Raw lockfile bytes uploaded</span>
-              <span className="inline-flex items-center gap-1.5 font-mono font-medium text-[#34d399] tabular">
+              <span className="text-[#9ca3af]">{t.network.rawBytesLabel}</span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[#62d4c5] tabular">
                 <CheckCircle2 className="h-3 w-3" />0 B
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[#9ca3af]">Total opt-in requests</span>
-              <span className="font-mono text-[#f4f5f7] tabular">
+              <span className="text-[#9ca3af]">
+                {t.network.totalRequestsLabel}
+              </span>
+              <span className="font-mono text-[11px] text-[#f3f4f6] tabular">
                 {summary.count}{' '}
-                <span className="text-[#6b7280]">
-                  ({formatByteSize(summary.totalBytesSent)} sent)
+                <span className="font-sans text-[#717887]">
+                  ({t.network.sentSuffix(formatByteSize(summary.totalBytesSent))})
                 </span>
               </span>
             </div>
             <div className="flex items-start justify-between gap-3 pt-0.5">
-              <span className="shrink-0 text-[#9ca3af]">Allowed hosts</span>
-              <span className="text-right font-mono text-[10px] leading-relaxed text-[#6b7280]">
+              <span className="shrink-0 text-[#9ca3af]">
+                {t.network.allowedHostsLabel}
+              </span>
+              <span className="text-right font-mono text-[10px] leading-relaxed text-[#717887]">
                 api.osv.dev · api.deps.dev · raw.githubusercontent.com
               </span>
             </div>
           </div>
 
-          {/* Request Ledger */}
-          <div className="max-h-72 overflow-y-auto divide-y divide-white/[0.06]">
+          <div className="max-h-72 divide-y divide-white/[0.06] overflow-y-auto">
             {orderedEntries.length === 0 ? (
               <div className="px-4 py-7 text-center">
-                <p className="text-xs font-medium text-[#f4f5f7]">
-                  Zero outbound network requests recorded
+                <p className="text-xs font-medium text-[#f3f4f6]">
+                  {t.network.emptyTitle}
                 </p>
-                <p className="mt-1 text-[11px] leading-relaxed text-[#6b7280]">
-                  Lockfile parsing, graph traversal, CVSS scoring, and BSI/CycloneDX
-                  export run 100% locally inside your browser Web Worker.
+                <p className="mt-1 text-xs leading-relaxed text-[#717887]">
+                  {t.network.emptyBody}
                 </p>
               </div>
             ) : (
-              orderedEntries.map((entry) => (
-                <div key={entry.id} className="space-y-1 px-4 py-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="rounded border border-white/[0.08] bg-[#181c26] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#f4f5f7]">
-                        {entry.method}
-                      </span>
-                      <span
-                        className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium tabular ${getStatusPillClass(
-                          entry.status,
-                        )}`}
-                      >
-                        {entry.status}
-                      </span>
-                      <span
-                        title={`${entry.host}${entry.pathname}`}
-                        className="truncate font-mono text-[11px] text-[#f4f5f7]"
-                      >
-                        {entry.host}
-                        <span className="text-[#6b7280]">{entry.pathname}</span>
+              orderedEntries.map((entry) => {
+                const statusLabel =
+                  entry.status === 'aborted'
+                    ? t.network.statusAborted
+                    : entry.status === 'error'
+                      ? t.network.statusError
+                      : String(entry.status);
+
+                return (
+                  <div key={entry.id} className="space-y-1 px-4 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <Badge tone="neutral" mono>
+                          {entry.method}
+                        </Badge>
+                        <Badge tone={getStatusTone(entry.status)} mono>
+                          {statusLabel}
+                        </Badge>
+                        <span
+                          title={`${entry.host}${entry.pathname}`}
+                          className="truncate font-mono text-[11px] text-[#f3f4f6]"
+                        >
+                          {entry.host}
+                          <span className="text-[#717887]">{entry.pathname}</span>
+                        </span>
+                      </div>
+                      <span className="shrink-0 font-mono text-[10px] text-[#717887] tabular">
+                        {formatDurationMs(entry.durationMs)}
                       </span>
                     </div>
-                    <span className="shrink-0 font-mono text-[10px] text-[#6b7280] tabular">
-                      {formatDurationMs(entry.durationMs)}
-                    </span>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#9ca3af]">
+                      <span className="truncate">{formatEntryNote(entry, t)}</span>
+                      <span className="shrink-0 font-mono text-[10px] text-[#717887] tabular">
+                        {formatByteSize(entry.payloadBytesSent)}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#9ca3af]">
-                    <span className="truncate">{entry.note}</span>
-                    <span className="shrink-0 font-mono text-[10px] text-[#6b7280] tabular">
-                      {formatByteSize(entry.payloadBytesSent)}
-                    </span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 
-          {/* Footer */}
           <div className="flex items-center justify-between border-t border-white/[0.08] px-4 py-2.5">
-            <span className="text-[10px] text-[#6b7280]">
-              Enforced by strict document CSP connect-src
+            <span className="text-[11px] text-[#717887]">
+              {t.network.footerCsp}
             </span>
             <button
               type="button"
               disabled={entries.length === 0}
               onClick={onClear}
-              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#181c26] px-2.5 py-1 text-[11px] font-medium text-[#9ca3af] transition hover:border-white/[0.16] hover:text-[#f4f5f7] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-white/[0.08] bg-[#191d26] px-2.5 text-xs font-medium text-[#9ca3af] transition hover:border-white/[0.15] hover:text-[#f3f4f6] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Trash2 className="h-3 w-3" />
-              <span>Clear</span>
+              <span>{t.common.clear}</span>
             </button>
           </div>
         </div>

@@ -41,6 +41,7 @@ import {
   DEMO_CARGO_LOCKFILE,
 } from './fixtures/demoCargo';
 import { useAnalysisWorker } from './workers/useAnalysisWorker';
+import { useT } from './i18n';
 import { HeaderBar } from './components/HeaderBar';
 import { WelcomeStage, type DemoKind } from './components/WelcomeStage';
 import {
@@ -73,44 +74,6 @@ interface RailItem {
   requiresGraph: boolean;
 }
 
-const RAIL_ITEMS: RailItem[] = [
-  {
-    id: 'graph',
-    label: 'Supply Chain Graph',
-    shortLabel: 'Graph',
-    shortcut: '1',
-    requiresGraph: true,
-  },
-  {
-    id: 'table',
-    label: 'Explorer & Chokepoints',
-    shortLabel: 'Table',
-    shortcut: '2',
-    requiresGraph: true,
-  },
-  {
-    id: 'bsi',
-    label: 'BSI / EU CRA Audit',
-    shortLabel: 'BSI',
-    shortcut: '3',
-    requiresGraph: true,
-  },
-  {
-    id: 'studio',
-    label: 'SBOM / VEX Studio',
-    shortLabel: 'Studio',
-    shortcut: '4',
-    requiresGraph: true,
-  },
-  {
-    id: 'diff',
-    label: 'PR Lockfile Diff',
-    shortLabel: 'Diff',
-    shortcut: '5',
-    requiresGraph: false,
-  },
-];
-
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
@@ -127,6 +90,7 @@ function eventHasFiles(event: DragEvent): boolean {
 }
 
 export default function App() {
+  const { t } = useT();
   const {
     isAnalyzing,
     workerError,
@@ -177,6 +141,47 @@ export default function App() {
     useState<DepsDevEnrichmentResult | null>(null);
   const [depsDevError, setDepsDevError] = useState<string | null>(null);
   const depsDevAbortRef = useRef<AbortController | null>(null);
+
+  const railItems = useMemo<RailItem[]>(
+    () => [
+      {
+        id: 'graph',
+        label: t.views.graph,
+        shortLabel: t.views.graphShort,
+        shortcut: '1',
+        requiresGraph: true,
+      },
+      {
+        id: 'table',
+        label: t.views.table,
+        shortLabel: t.views.tableShort,
+        shortcut: '2',
+        requiresGraph: true,
+      },
+      {
+        id: 'bsi',
+        label: t.views.bsi,
+        shortLabel: t.views.bsiShort,
+        shortcut: '3',
+        requiresGraph: true,
+      },
+      {
+        id: 'studio',
+        label: t.views.studio,
+        shortLabel: t.views.studioShort,
+        shortcut: '4',
+        requiresGraph: true,
+      },
+      {
+        id: 'diff',
+        label: t.views.diff,
+        shortLabel: t.views.diffShort,
+        shortcut: '5',
+        requiresGraph: false,
+      },
+    ],
+    [t],
+  );
 
   const pushToast = useCallback(
     (
@@ -247,15 +252,19 @@ export default function App() {
         setActiveFilename(filename);
         setActiveView((prev) => (prev === 'diff' ? 'graph' : prev));
         pushToast(
-          `Loaded ${result.graph.rootName}@${result.graph.rootVersion}`,
-          `${result.graph.nodes.length} packages · ${result.graph.format} · 100% local parse`,
+          t.app.toasts.loadedTitle(
+            result.graph.rootName,
+            result.graph.rootVersion,
+          ),
+          t.app.toasts.loadedDetail(
+            result.graph.nodes.length,
+            result.graph.format,
+          ),
           'success',
         );
       } catch (err) {
         const msg =
-          err instanceof Error
-            ? err.message
-            : 'Failed to parse or analyze lockfile.';
+          err instanceof Error ? err.message : t.app.errors.parseFallback;
         setInputError(msg);
       }
     },
@@ -265,6 +274,7 @@ export default function App() {
       pushToast,
       resetRemoteLookups,
       sbomCreator,
+      t,
     ],
   );
 
@@ -304,13 +314,14 @@ export default function App() {
         await runAnalysis(content, file.name, file.name);
       } catch (err) {
         setInputError(
-          err instanceof Error
-            ? `Failed to read "${file.name}": ${err.message}`
-            : `Failed to read "${file.name}".`,
+          t.app.errors.readFile(
+            file.name,
+            err instanceof Error ? err.message : undefined,
+          ),
         );
       }
     },
-    [runAnalysis],
+    [runAnalysis, t],
   );
 
   const handleLoadDemo = useCallback(
@@ -361,9 +372,7 @@ export default function App() {
       } catch (err) {
         if (controller.signal.aborted) return;
         const msg =
-          err instanceof Error
-            ? err.message
-            : 'Unable to fetch lockfile from raw.githubusercontent.com.';
+          err instanceof Error ? err.message : t.app.errors.githubFallback;
         setInputError(msg);
       } finally {
         if (githubAbortRef.current === controller) {
@@ -372,7 +381,7 @@ export default function App() {
         setIsFetchingGitHub(false);
       }
     },
-    [clearWorkerError, runAnalysis, trackedFetch],
+    [clearWorkerError, runAnalysis, t, trackedFetch],
   );
 
   const handleStartOsvScan = useCallback(async () => {
@@ -404,19 +413,20 @@ export default function App() {
       if (!controller.signal.aborted) {
         setOsvResult(result);
         pushToast(
-          'OSV scan complete',
-          `${result.deduplicatedCount} unique finding${result.deduplicatedCount === 1 ? '' : 's'} across ${result.queriedPurls} PURLs`,
+          t.app.toasts.osvDoneTitle,
+          t.app.toasts.osvDoneDetail(
+            result.deduplicatedCount,
+            result.queriedPurls,
+          ),
           result.deduplicatedCount > 0 ? 'warning' : 'success',
         );
       }
     } catch (err) {
       if (controller.signal.aborted) {
-        setOsvError('OSV vulnerability scan was aborted.');
+        setOsvError(t.app.errors.osvAborted);
       } else {
         const msg =
-          err instanceof Error
-            ? err.message
-            : 'Network error while contacting api.osv.dev.';
+          err instanceof Error ? err.message : t.app.errors.osvNetworkFallback;
         setOsvError(msg);
       }
     } finally {
@@ -425,15 +435,15 @@ export default function App() {
       }
       setIsScanningOsv(false);
     }
-  }, [graph, isScanningOsv, pushToast, trackedFetch]);
+  }, [graph, isScanningOsv, pushToast, t, trackedFetch]);
 
   const handleAbortOsvScan = useCallback(() => {
     osvAbortRef.current?.abort();
     osvAbortRef.current = null;
     setIsScanningOsv(false);
-    setOsvError('OSV vulnerability scan cancelled by user.');
-    pushToast('OSV scan cancelled', undefined, 'neutral');
-  }, [pushToast]);
+    setOsvError(t.app.errors.osvCancelled);
+    pushToast(t.app.toasts.osvCancelledTitle, undefined, 'neutral');
+  }, [pushToast, t]);
 
   const handleStartDepsDevEnrich = useCallback(async () => {
     if (!graph || graph.nodes.length === 0 || isEnrichingDepsDev) return;
@@ -467,19 +477,22 @@ export default function App() {
         );
         setDepsDevResult(result);
         pushToast(
-          'deps.dev enrichment complete',
-          `${result.enrichedCount} of ${result.queriedCount} packages enriched`,
+          t.app.toasts.depsDoneTitle,
+          t.app.toasts.depsDoneDetail(
+            result.enrichedCount,
+            result.queriedCount,
+          ),
           'success',
         );
       }
     } catch (err) {
       if (controller.signal.aborted) {
-        setDepsDevError('deps.dev enrichment was cancelled.');
+        setDepsDevError(t.app.errors.depsCancelled);
       } else {
         const msg =
           err instanceof Error
             ? err.message
-            : 'Network error while contacting api.deps.dev.';
+            : t.app.errors.depsNetworkFallback;
         setDepsDevError(msg);
       }
     } finally {
@@ -488,15 +501,15 @@ export default function App() {
       }
       setIsEnrichingDepsDev(false);
     }
-  }, [graph, isEnrichingDepsDev, pushToast, sbomCreator, trackedFetch]);
+  }, [graph, isEnrichingDepsDev, pushToast, sbomCreator, t, trackedFetch]);
 
   const handleAbortDepsDevEnrich = useCallback(() => {
     depsDevAbortRef.current?.abort();
     depsDevAbortRef.current = null;
     setIsEnrichingDepsDev(false);
-    setDepsDevError('deps.dev enrichment cancelled by user.');
-    pushToast('deps.dev enrichment cancelled', undefined, 'neutral');
-  }, [pushToast]);
+    setDepsDevError(t.app.errors.depsCancelled);
+    pushToast(t.app.toasts.depsCancelledTitle, undefined, 'neutral');
+  }, [pushToast, t]);
 
   const findings = useMemo(
     () => osvResult?.findings ?? [],
@@ -520,11 +533,11 @@ export default function App() {
     const filename = `${base}.cdx.sbom.json`;
     triggerJsonDownload(filename, sbom);
     pushToast(
-      'Downloaded CycloneDX 1.6 SBOM',
-      `${filename} · BSI §8.1.14 (0 vulnerabilities)`,
+      t.app.toasts.sbomDownloadedTitle,
+      t.app.toasts.sbomDownloadedDetail(filename),
       'success',
     );
-  }, [graph, pushToast, sbomCreator, sbomSerialNumber]);
+  }, [graph, pushToast, sbomCreator, sbomSerialNumber, t]);
 
   const handleDownloadVex = useCallback(() => {
     if (!graph) return;
@@ -536,11 +549,11 @@ export default function App() {
     const filename = `${base}.cdx.vex.json`;
     triggerJsonDownload(filename, vex);
     pushToast(
-      'Downloaded Separate VEX JSON',
-      `${filename} · ${findings.length} advisor${findings.length === 1 ? 'y' : 'ies'} linked by BOM-Link`,
+      t.app.toasts.vexDownloadedTitle,
+      t.app.toasts.vexDownloadedDetail(filename, findings.length),
       'success',
     );
-  }, [findings, graph, pushToast, sbomCreator, sbomSerialNumber]);
+  }, [findings, graph, pushToast, sbomCreator, sbomSerialNumber, t]);
 
   const handleSelectNode = useCallback(
     (nodeId: string | null, focusInGraph?: boolean) => {
@@ -712,7 +725,7 @@ export default function App() {
   const transitiveCount = graph ? graph.nodes.length - directCount : 0;
 
   return (
-    <div className="flex min-h-dvh flex-col overflow-x-hidden bg-[#08090c] text-[#f4f5f7] md:h-dvh md:overflow-hidden">
+    <div className="flex min-h-dvh flex-col overflow-x-hidden bg-[#090a0d] text-[#f3f4f6] md:h-dvh md:overflow-hidden">
       <HeaderBar
         graph={graph}
         sourceLabel={sourceLabel}
@@ -745,7 +758,7 @@ export default function App() {
         onDownloadVex={handleDownloadVex}
       />
 
-      {/* Slim Hairline Notification Strip (when inside workbench or diff) */}
+      {/* Inline Notification Strip (workbench or diff) */}
       {!isWelcomeVisible &&
         (activeError ||
           osvError ||
@@ -753,10 +766,10 @@ export default function App() {
           showParseWarnings ||
           (osvResult && osvResult.warnings.length > 0) ||
           (depsDevResult && depsDevResult.warnings.length > 0)) && (
-          <div className="shrink-0 space-y-1.5 border-b border-white/[0.08] bg-[#0d0f14] px-3 py-2 sm:px-4">
+          <div className="shrink-0 space-y-1.5 border-b border-white/[0.08] bg-[#0e1015] px-3 py-2 sm:px-4">
             {activeError && (
               <ErrorBanner
-                title="Lockfile Load Error"
+                title={t.app.errors.loadTitle}
                 message={activeError}
                 tone="error"
                 onDismiss={() => {
@@ -767,7 +780,7 @@ export default function App() {
             )}
             {osvError && (
               <ErrorBanner
-                title="OSV.dev Notice"
+                title={t.app.errors.osvTitle}
                 message={osvError}
                 tone="error"
                 onDismiss={() => setOsvError(null)}
@@ -775,7 +788,7 @@ export default function App() {
             )}
             {depsDevError && (
               <ErrorBanner
-                title="deps.dev Notice"
+                title={t.app.errors.depsTitle}
                 message={depsDevError}
                 tone="error"
                 onDismiss={() => setDepsDevError(null)}
@@ -783,11 +796,13 @@ export default function App() {
             )}
             {showParseWarnings && graph && (
               <ErrorBanner
-                title={`Parser Notices (${graph.parseWarnings.length})`}
+                title={t.app.errors.parseWarningsTitle(
+                  graph.parseWarnings.length,
+                )}
                 message={
                   graph.parseWarnings.slice(0, 3).join(' · ') +
                   (graph.parseWarnings.length > 3
-                    ? ` (+${graph.parseWarnings.length - 3} more)`
+                    ? ` (${t.common.moreCount(graph.parseWarnings.length - 3)})`
                     : '')
                 }
                 tone="warning"
@@ -800,7 +815,7 @@ export default function App() {
               osvResult &&
               osvResult.warnings.length > 0 && (
                 <ErrorBanner
-                  title="OSV.dev Warnings"
+                  title={t.app.errors.osvWarningsTitle}
                   message={osvResult.warnings.slice(0, 3).join(' · ')}
                   tone="warning"
                 />
@@ -809,11 +824,13 @@ export default function App() {
               depsDevResult &&
               depsDevResult.warnings.length > 0 && (
                 <ErrorBanner
-                  title={`deps.dev Notices (${depsDevResult.warnings.length})`}
+                  title={t.app.errors.depsNoticesTitle(
+                    depsDevResult.warnings.length,
+                  )}
                   message={
                     depsDevResult.warnings.slice(0, 2).join(' · ') +
                     (depsDevResult.warnings.length > 2
-                      ? ` (+${depsDevResult.warnings.length - 2} more)`
+                      ? ` (${t.common.moreCount(depsDevResult.warnings.length - 2)})`
                       : '')
                   }
                   tone="warning"
@@ -822,7 +839,7 @@ export default function App() {
           </div>
         )}
 
-      {/* Main Spatial Area */}
+      {/* Main Content */}
       {isWelcomeVisible ? (
         <main className="flex-1 overflow-y-auto overflow-x-hidden">
           <WelcomeStage
@@ -837,18 +854,17 @@ export default function App() {
             onLoadDemo={handleLoadDemo}
             onLoadGitHub={handleLoadGitHub}
             onOpenDiffDemo={handleOpenDiffDemo}
-            onOpenCommandPalette={() => setIsPaletteOpen(true)}
           />
         </main>
       ) : (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row md:overflow-hidden">
-          {/* Desktop Left 56px Slim Activity Rail */}
+          {/* Desktop Left Activity Rail */}
           <aside
-            aria-label="Workbench Views"
-            className="hidden w-14 shrink-0 flex-col items-center justify-between border-r border-white/[0.08] bg-[#0d0f14] py-2 md:flex"
+            aria-label={t.app.railAria}
+            className="hidden w-14 shrink-0 flex-col items-center justify-between border-r border-white/[0.08] bg-[#0e1015] py-2 md:flex"
           >
             <nav className="flex w-full flex-col items-center gap-1">
-              {RAIL_ITEMS.map((item) => {
+              {railItems.map((item) => {
                 const isActive = activeView === item.id;
                 const isDisabled = item.requiresGraph && !graph;
                 const Icon =
@@ -865,8 +881,6 @@ export default function App() {
                 const hasVulnBadge =
                   (item.id === 'graph' || item.id === 'table') &&
                   findings.length > 0;
-                const hasBsiReady =
-                  item.id === 'bsi' && auditReport && auditReport.overallScore >= 80;
 
                 return (
                   <button
@@ -877,30 +891,24 @@ export default function App() {
                     title={`${item.label} (${item.shortcut})`}
                     aria-label={item.label}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`group relative flex h-10 w-11 items-center justify-center rounded-md transition ${
+                    className={`relative flex h-9 w-10 items-center justify-center rounded-[6px] transition ${
                       isActive
-                        ? 'bg-[#181c26] text-[#f4f5f7]'
+                        ? 'bg-[#191d26] text-[#f3f4f6]'
                         : isDisabled
-                          ? 'cursor-not-allowed text-[#6b7280]/40'
-                          : 'text-[#9ca3af] hover:bg-white/[0.04] hover:text-[#f4f5f7]'
+                          ? 'cursor-not-allowed text-[#717887]/40'
+                          : 'text-[#9ca3af] hover:bg-white/[0.04] hover:text-[#f3f4f6]'
                     }`}
                   >
                     {isActive && (
                       <span
-                        className="absolute left-0 top-2 bottom-2 w-0.5 rounded-r bg-[#2dd4bf]"
+                        className="absolute bottom-2 left-0 top-2 w-0.5 rounded-r bg-[#26b5a4]"
                         aria-hidden="true"
                       />
                     )}
-                    <Icon className="h-[18px] w-[18px]" />
+                    <Icon className="h-[17px] w-[17px]" />
                     {hasVulnBadge && (
                       <span
-                        className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#f43f5e]"
-                        aria-hidden="true"
-                      />
-                    )}
-                    {hasBsiReady && (
-                      <span
-                        className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#2dd4bf]"
+                        className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#dc4c64]"
                         aria-hidden="true"
                       />
                     )}
@@ -913,30 +921,30 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsShortcutsOpen(true)}
-                title="Keyboard Shortcuts (?)"
-                aria-label="Keyboard Shortcuts"
-                className="flex h-9 w-10 items-center justify-center rounded-md text-[#9ca3af] transition hover:bg-white/[0.04] hover:text-[#f4f5f7]"
+                title={t.app.shortcutsTitle}
+                aria-label={t.app.shortcutsAria}
+                className="flex h-9 w-10 items-center justify-center rounded-[6px] text-[#9ca3af] transition hover:bg-white/[0.04] hover:text-[#f3f4f6]"
               >
                 <Keyboard className="h-4 w-4" />
               </button>
               <button
                 type="button"
                 onClick={handleReturnWelcome}
-                title="Return to Welcome Stage & Load Lockfile"
-                aria-label="Return to Welcome Stage"
-                className="flex h-9 w-10 items-center justify-center rounded-md text-[#9ca3af] transition hover:bg-white/[0.04] hover:text-[#f4f5f7]"
+                title={t.app.returnWelcomeTitle}
+                aria-label={t.app.returnWelcomeAria}
+                className="flex h-9 w-10 items-center justify-center rounded-[6px] text-[#9ca3af] transition hover:bg-white/[0.04] hover:text-[#f3f4f6]"
               >
                 <UploadCloud className="h-4 w-4" />
               </button>
             </div>
           </aside>
 
-          {/* Mobile Compact 5-View Switcher (<md) */}
+          {/* Mobile 5-View Switcher */}
           <nav
-            aria-label="Mobile View Switcher"
-            className="grid shrink-0 grid-cols-5 border-b border-white/[0.08] bg-[#0d0f14] px-1 py-1 md:hidden"
+            aria-label={t.app.mobileNavAria}
+            className="grid shrink-0 grid-cols-5 border-b border-white/[0.08] bg-[#0e1015] px-1 py-1 md:hidden"
           >
-            {RAIL_ITEMS.map((item) => {
+            {railItems.map((item) => {
               const isActive = activeView === item.id;
               const isDisabled = item.requiresGraph && !graph;
               const Icon =
@@ -956,12 +964,13 @@ export default function App() {
                   type="button"
                   disabled={isDisabled}
                   onClick={() => handleNavigateView(item.id)}
-                  className={`flex flex-col items-center justify-center gap-0.5 rounded py-1 text-[10px] font-medium transition ${
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`flex flex-col items-center justify-center gap-0.5 rounded-[6px] py-1 text-[10px] font-medium transition ${
                     isActive
-                      ? 'bg-[#181c26] text-[#2dd4bf]'
+                      ? 'bg-[#191d26] text-[#62d4c5]'
                       : isDisabled
-                        ? 'cursor-not-allowed text-[#6b7280]/40'
-                        : 'text-[#9ca3af] hover:text-[#f4f5f7]'
+                        ? 'cursor-not-allowed text-[#717887]/40'
+                        : 'text-[#9ca3af] hover:text-[#f3f4f6]'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -971,10 +980,10 @@ export default function App() {
             })}
           </nav>
 
-          {/* Center Primary Workspace + Docked Right Inspector */}
+          {/* Primary Workspace + Docked Right Inspector */}
           <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
             {activeView === 'diff' ? (
-              <div className="h-full w-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5">
+              <div className="h-full w-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-4">
                 <DiffView
                   activeGraph={graph}
                   activeRawContent={activeRawContent}
@@ -1003,7 +1012,7 @@ export default function App() {
                   )}
 
                   {activeView === 'table' && (
-                    <div className="h-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5">
+                    <div className="h-[calc(100dvh-6.25rem)] min-h-[420px] min-w-0 flex-1 overflow-hidden p-3 sm:p-4 md:h-full md:min-h-0">
                       <PackagesTable
                         graph={graph}
                         metrics={metrics}
@@ -1018,7 +1027,7 @@ export default function App() {
                   )}
 
                   {activeView === 'bsi' && (
-                    <div className="h-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5">
+                    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4 md:h-full md:overflow-hidden">
                       <BsiAuditPanel
                         graph={graph}
                         report={auditReport}
@@ -1038,7 +1047,7 @@ export default function App() {
                   )}
 
                   {activeView === 'studio' && (
-                    <div className="h-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5">
+                    <div className="h-[calc(100dvh-6.25rem)] min-h-[460px] min-w-0 flex-1 overflow-hidden p-3 sm:p-4 md:h-full md:min-h-0">
                       <SbomVexStudio
                         graph={graph}
                         findings={findings}
@@ -1071,99 +1080,106 @@ export default function App() {
         </div>
       )}
 
-      {/* Slim 28px Bottom IDE Status Bar (desktop) */}
-      <footer className="hidden h-7 shrink-0 items-center justify-between border-t border-white/[0.08] bg-[#0d0f14] px-3.5 font-mono text-[11px] text-[#9ca3af] md:flex tabular">
+      {/* Desktop Bottom Status Bar */}
+      <footer className="hidden h-7 shrink-0 items-center justify-between border-t border-white/[0.08] bg-[#0e1015] px-3.5 text-[11px] text-[#9ca3af] md:flex tabular">
         <div className="flex min-w-0 items-center gap-3">
           {graph && metrics && auditReport ? (
             <>
-              <span className="inline-flex items-center gap-1.5 text-[#f4f5f7]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#2dd4bf]" />
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#f3f4f6]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#26b5a4]" />
                 {graph.format}
               </span>
-              <span className="text-white/[0.15]">|</span>
-              <span>
-                {graph.nodes.length} pkgs · {directCount} direct ·{' '}
-                {transitiveCount} transitive
+              <span className="h-3 w-px bg-white/[0.1]" aria-hidden="true" />
+              <span className="truncate">
+                {t.app.statusBar.summary(
+                  graph.nodes.length,
+                  directCount,
+                  transitiveCount,
+                )}
               </span>
-              <span className="text-white/[0.15]">|</span>
-              <span>max depth D{metrics.maxDepth}</span>
-              <span className="text-white/[0.15]">|</span>
-              <span>{metrics.duplicatePackages.length} dupes</span>
-              <span className="text-white/[0.15]">|</span>
+              <span className="h-3 w-px bg-white/[0.1]" aria-hidden="true" />
+              <span>{t.app.statusBar.maxDepth(metrics.maxDepth)}</span>
+              <span className="h-3 w-px bg-white/[0.1]" aria-hidden="true" />
+              <span>
+                {t.app.statusBar.duplicates(metrics.duplicatePackages.length)}
+              </span>
+              <span className="h-3 w-px bg-white/[0.1]" aria-hidden="true" />
               <span
                 className={
                   auditReport.overallScore >= 80
-                    ? 'text-[#34d399]'
-                    : 'text-[#fde047]'
+                    ? 'text-[#62d4c5]'
+                    : 'text-[#e8be6b]'
                 }
               >
-                BSI {auditReport.overallScore}%
+                {t.app.statusBar.bsiScore(auditReport.overallScore)}
               </span>
-              <span className="text-white/[0.15]">|</span>
+              <span className="h-3 w-px bg-white/[0.1]" aria-hidden="true" />
               <span
                 className={
                   osvResult
                     ? findings.length > 0
-                      ? 'text-[#fda4af]'
-                      : 'text-[#34d399]'
-                    : 'text-[#6b7280]'
+                      ? 'text-[#f18f9f]'
+                      : 'text-[#62d4c5]'
+                    : 'text-[#717887]'
                 }
               >
                 {osvResult
-                  ? `OSV: ${findings.length} finding${findings.length === 1 ? '' : 's'}`
-                  : 'OSV: not scanned'}
+                  ? t.app.statusBar.osvFindings(findings.length)
+                  : t.app.statusBar.osvNotScanned}
               </span>
             </>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-[#9ca3af]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#34d399]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[#26b5a4]" />
               {activeView === 'diff'
-                ? 'PR Lockfile Diff · Local Web Worker ready'
-                : 'Local-first sandbox · Zero automatic outbound network calls'}
+                ? t.app.statusBar.diffReady
+                : t.app.statusBar.localReady}
             </span>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-3 text-[#6b7280]">
+        <div className="flex shrink-0 items-center gap-3 text-[#717887]">
           <button
             type="button"
             onClick={() => setIsPaletteOpen(true)}
-            className="transition hover:text-[#f4f5f7]"
+            className="inline-flex items-center gap-1.5 rounded-[4px] transition hover:text-[#f3f4f6]"
           >
-            ⌘K Palette
+            <kbd className="font-mono text-[10px] text-[#9ca3af]">⌘K</kbd>
+            <span>{t.app.statusBar.palette}</span>
           </button>
-          <span>·</span>
+          <span className="h-3 w-px bg-white/[0.1]" aria-hidden="true" />
           <button
             type="button"
             onClick={() => setIsShortcutsOpen(true)}
-            className="transition hover:text-[#f4f5f7]"
+            className="inline-flex items-center gap-1.5 rounded-[4px] transition hover:text-[#f3f4f6]"
           >
-            ? Shortcuts
+            <kbd className="font-mono text-[10px] text-[#9ca3af]">?</kbd>
+            <span>{t.app.statusBar.shortcuts}</span>
           </button>
         </div>
       </footer>
 
-      {/* Global Window Drag-and-Drop Precision Reticle */}
+      {/* Global Window Drag-and-Drop Overlay */}
       {isWindowDragging && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#08090c]/85 p-6 backdrop-blur-md"
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#090a0d]/85 p-6 backdrop-blur-sm"
         >
-          <div className="animate-lp-fade-up flex max-w-md flex-col items-center gap-3 rounded-xl border border-dashed border-[#2dd4bf]/60 bg-[#12151c]/95 px-8 py-7 text-center shadow-2xl">
-            <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#2dd4bf]/30 bg-[#2dd4bf]/10 text-[#2dd4bf]">
+          <div className="animate-lp-fade-up flex max-w-md flex-col items-center gap-3 rounded-[8px] border border-dashed border-[#26b5a4] bg-[#13161d] px-8 py-7 text-center shadow-xl shadow-black/60">
+            <div className="flex h-10 w-10 items-center justify-center rounded-[6px] border border-white/[0.1] bg-[#0e1015] text-[#26b5a4]">
               <UploadCloud className="h-5 w-5" />
             </div>
-            <p className="font-display text-sm font-semibold text-[#f4f5f7]">
-              Drop package-lock.json, pnpm-lock.yaml, or Cargo.lock
+            <p className="text-sm font-medium text-[#f3f4f6]">
+              {t.app.dropOverlay.title}
             </p>
-            <p className="font-mono text-[11px] text-[#9ca3af]">
-              100% Local Web Worker Parse · Zero bytes uploaded
+            <p className="text-xs text-[#9ca3af]">
+              {t.app.dropOverlay.subtitle}
             </p>
           </div>
         </div>
       )}
 
-      {/* Global ⌘K Command Palette */}
+      {/* Command Palette */}
       <CommandPalette
         isOpen={isPaletteOpen}
         onClose={() => setIsPaletteOpen(false)}
