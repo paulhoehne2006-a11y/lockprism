@@ -22,6 +22,8 @@ import type {
   DepsDevEnrichmentResult,
   VulnerabilityFinding,
 } from '../core/types';
+import { useT } from '../i18n';
+import { Badge } from './Badge';
 
 export interface BsiAuditPanelProps {
   graph: DependencyGraph;
@@ -41,31 +43,11 @@ export interface BsiAuditPanelProps {
 
 type StatusFilter = 'all' | 'gap' | 'partial' | 'pass';
 
-const CATEGORY_ORDER: Array<{
-  key: BsiCheckItem['category'];
-  title: string;
-  subtitle: string;
-}> = [
-  {
-    key: 'sbom-metadata',
-    title: 'SBOM Metadata',
-    subtitle: 'Document provenance & UTC generation timestamp (§5.2.1)',
-  },
-  {
-    key: 'component-required',
-    title: 'Component Required (§5.2.2)',
-    subtitle: 'Mandatory identity, relationship & SHA-512 hash coverage',
-  },
-  {
-    key: 'component-additional',
-    title: 'Component Additional (§5.2.3)',
-    subtitle: 'Recommended SPDX license, supplier & BSI component properties',
-  },
-  {
-    key: 'architecture',
-    title: 'Architecture (§8.1.14)',
-    subtitle: 'Strict SBOM / VEX separation via deterministic bom-ref linking',
-  },
+const CATEGORY_KEYS: ReadonlyArray<BsiCheckItem['category']> = [
+  'sbom-metadata',
+  'component-required',
+  'component-additional',
+  'architecture',
 ];
 
 export function BsiAuditPanel({
@@ -83,9 +65,10 @@ export function BsiAuditPanel({
   onDownloadSbom,
   onDownloadVex,
 }: BsiAuditPanelProps) {
+  const { t } = useT();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
-  const radius = 40;
+  const radius = 38;
   const circumference = 2 * Math.PI * radius;
   const clampedScore = Math.max(0, Math.min(100, report.overallScore));
   const strokeDashoffset =
@@ -93,10 +76,10 @@ export function BsiAuditPanel({
 
   const scoreStrokeColor =
     clampedScore >= 80
-      ? '#34d399'
+      ? '#26b5a4'
       : clampedScore >= 50
-        ? '#eab308'
-        : '#f43f5e';
+        ? '#d99b26'
+        : '#dc4c64';
 
   const depsDevPct =
     depsDevProgress && depsDevProgress.total > 0
@@ -114,78 +97,56 @@ export function BsiAuditPanel({
         ? report.checks
         : report.checks.filter((c) => c.status === statusFilter);
 
-    return CATEGORY_ORDER.map((group) => ({
-      ...group,
-      items: filtered.filter((c) => c.category === group.key),
+    return CATEGORY_KEYS.map((key) => ({
+      key,
+      title: t.bsi.categories[key].title,
+      subtitle: t.bsi.categories[key].subtitle,
+      items: filtered.filter((c) => c.category === key),
     })).filter((g) => g.items.length > 0);
-  }, [report.checks, statusFilter]);
+  }, [report.checks, statusFilter, t]);
 
   return (
-    <div className="h-full min-h-0 w-full overflow-y-auto bg-[#08090c] text-[#f4f5f7]">
-      {/* Executive Readiness Header Strip */}
+    <div className="h-full min-h-0 w-full overflow-y-auto rounded-[8px] border border-white/[0.08] bg-[#0e1015] text-[#f3f4f6]">
+      {/* Readiness Header */}
       <section
-        aria-label="BSI readiness overview and remediation controls"
-        className="grid grid-cols-1 border-b border-white/[0.08] bg-[#0d0f14] lg:grid-cols-12 lg:divide-x lg:divide-white/[0.08]"
+        aria-label={t.bsi.overviewAria}
+        className="grid grid-cols-1 border-b border-white/[0.08] bg-[#0e1015] lg:grid-cols-12 lg:divide-x lg:divide-white/[0.08]"
       >
-        {/* Left: Precision Radial Score Ring & Status Counters */}
-        <div className="flex flex-col gap-5 px-4 py-5 sm:flex-row sm:items-center sm:px-6 lg:col-span-6">
-          <div className="relative flex h-28 w-28 shrink-0 items-center justify-center">
+        <div className="flex flex-col gap-5 px-5 py-5 sm:flex-row sm:items-center sm:px-6 lg:col-span-6">
+          <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
             <svg
-              className="h-28 w-28 -rotate-90"
-              viewBox="0 0 104 104"
+              className="h-24 w-24 -rotate-90"
+              viewBox="0 0 96 96"
               role="img"
-              aria-label={`BSI readiness score ${clampedScore}%`}
+              aria-label={t.bsi.scoreRingAria(clampedScore)}
             >
-              {/* Instrument dial subtle tick marks */}
-              {Array.from({ length: 24 }, (_, idx) => {
-                const angle = (idx / 24) * Math.PI * 2;
-                const x1 = 52 + Math.cos(angle) * 47;
-                const y1 = 52 + Math.sin(angle) * 47;
-                const x2 = 52 + Math.cos(angle) * 50;
-                const y2 = 52 + Math.sin(angle) * 50;
-                return (
-                  <line
-                    key={idx}
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke={
-                      idx % 6 === 0
-                        ? 'rgba(255,255,255,0.22)'
-                        : 'rgba(255,255,255,0.08)'
-                    }
-                    strokeWidth={idx % 6 === 0 ? 1.5 : 1}
-                  />
-                );
-              })}
               <circle
-                cx="52"
-                cy="52"
+                cx="48"
+                cy="48"
                 r={radius}
                 fill="none"
                 stroke="rgba(255,255,255,0.08)"
-                strokeWidth="6"
+                strokeWidth="5"
               />
               <circle
-                cx="52"
-                cy="52"
+                cx="48"
+                cy="48"
                 r={radius}
                 fill="none"
                 stroke={scoreStrokeColor}
-                strokeWidth="6"
-                strokeLinecap="butt"
+                strokeWidth="5"
+                strokeLinecap="round"
                 strokeDasharray={circumference}
                 strokeDashoffset={strokeDashoffset}
                 className="transition-[stroke-dashoffset] duration-500 ease-out"
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="font-display text-2xl font-bold tracking-tight tabular text-[#f4f5f7]">
+              <span className="text-xl font-semibold tracking-tight text-[#f3f4f6] tabular">
                 {clampedScore}%
               </span>
-              <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#6b7280]">
-                Readiness
+              <span className="text-[10px] text-[#717887]">
+                {t.bsi.readiness}
               </span>
             </div>
           </div>
@@ -193,67 +154,65 @@ export function BsiAuditPanel({
           <div className="min-w-0 flex-1 space-y-2.5">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-display text-base font-semibold tracking-tight text-[#f4f5f7]">
-                  EU CRA / BSI Compliance Engine
+                <h1 className="font-display text-lg font-semibold tracking-tight text-[#f3f4f6]">
+                  {t.bsi.title}
                 </h1>
-                <span className="rounded border border-white/[0.12] bg-[#12151c] px-1.5 py-0.5 font-mono text-[10px] text-[#d1d5db]">
+                <Badge tone="neutral" mono>
                   {report.standardVersion}
-                </span>
+                </Badge>
               </div>
               <p className="text-xs leading-relaxed text-[#9ca3af]">
-                Honest lockfile evaluation for{' '}
+                {t.bsi.introBefore}
                 <span className="font-mono text-[#d1d5db]">
                   {graph.rootName}@{graph.rootVersion}
-                </span>{' '}
-                ({graph.format} · {graph.nodes.length} components). Missing
-                digests, licenses, or suppliers are never fabricated.
+                </span>
+                {t.bsi.introMiddle(graph.format, graph.nodes.length)}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded border border-[#34d399]/25 bg-[#34d399]/10 px-2 py-0.5 font-mono text-[11px] tabular text-[#6ee7b7]">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                {report.passedChecks} Pass
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded border border-[#eab308]/25 bg-[#eab308]/10 px-2 py-0.5 font-mono text-[11px] tabular text-[#fde047]">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                {report.partialChecks} Partial
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded border border-[#f43f5e]/25 bg-[#f43f5e]/10 px-2 py-0.5 font-mono text-[11px] tabular text-[#fda4af]">
-                <XCircle className="h-3.5 w-3.5 shrink-0" />
-                {report.gapChecks} Gap
-              </span>
-              <span className="font-mono text-[10px] tabular text-[#6b7280]">
-                · {report.totalChecks} checks
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge tone="accent">
+                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                {t.bsi.passedCount(report.passedChecks)}
+              </Badge>
+              <Badge tone="warning">
+                <AlertCircle className="h-3 w-3 shrink-0" />
+                {t.bsi.partialCount(report.partialChecks)}
+              </Badge>
+              <Badge tone="danger">
+                <XCircle className="h-3 w-3 shrink-0" />
+                {t.bsi.gapCount(report.gapChecks)}
+              </Badge>
+              <span className="ml-1 text-[11px] text-[#717887] tabular">
+                {t.bsi.totalChecks(report.totalChecks)}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Right: Live SBOM-Creator Input, Opt-In Remediation & Export Actions */}
-        <div className="flex flex-col justify-between gap-4 border-t border-white/[0.08] px-4 py-5 sm:px-6 lg:col-span-6 lg:border-t-0">
-          {/* SBOM-Creator §5.2.1 */}
+        {/* Creator & Actions */}
+        <div className="flex flex-col justify-between gap-4 border-t border-white/[0.08] px-5 py-5 sm:px-6 lg:col-span-6 lg:border-t-0">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="bsi-sbom-creator-input"
-                className="flex items-center gap-1.5 text-xs font-medium text-[#f4f5f7]"
+                className="flex items-center gap-1.5 text-xs font-medium text-[#d1d5db]"
               >
-                <UserCheck className="h-3.5 w-3.5 text-[#2dd4bf]" />
-                <span>SBOM-Creator (Email or URI)</span>
-                <span className="font-mono text-[10px] text-[#6b7280]">
-                  · §5.2.1
+                <UserCheck className="h-3.5 w-3.5 text-[#9ca3af]" />
+                <span>{t.bsi.creatorLabel}</span>
+                <span className="font-mono text-[11px] text-[#717887]">
+                  §5.2.1
                 </span>
               </label>
               {report.sbomCreatorConfigured ? (
-                <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#34d399]">
+                <span className="inline-flex items-center gap-1 text-[11px] text-[#62d4c5]">
                   <CheckCircle2 className="h-3 w-3" />
-                  Configured
+                  {t.bsi.creatorConfigured}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#fda4af]">
+                <span className="inline-flex items-center gap-1 text-[11px] text-[#f18f9f]">
                   <XCircle className="h-3 w-3" />
-                  Missing (§5.2.1 gap)
+                  {t.bsi.creatorMissing}
                 </span>
               )}
             </div>
@@ -262,47 +221,47 @@ export function BsiAuditPanel({
               type="text"
               value={sbomCreator}
               onChange={(e) => onChangeSbomCreator(e.target.value)}
-              placeholder="security@example.org"
-              className="w-full rounded border border-white/[0.1] bg-[#08090c] px-3 py-1.5 font-mono text-xs text-[#f4f5f7] placeholder:text-[#6b7280] focus:border-[#2dd4bf]/60 focus:outline-none"
+              placeholder={t.bsi.creatorPlaceholder}
+              data-focus-ring="inset"
+              className="h-8 w-full rounded-[6px] border border-white/[0.1] bg-[#090a0d] px-3 font-mono text-xs text-[#f3f4f6] placeholder:font-sans placeholder:text-[#717887] focus:border-[#26b5a4]"
             />
           </div>
 
-          {/* Opt-In Metadata Remediation + Studio / Export Cluster */}
           <div className="flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 disabled={isEnrichingDepsDev || graph.nodes.length === 0}
                 onClick={onTriggerDepsDevEnrich}
-                className="inline-flex items-center gap-1.5 rounded border border-white/[0.14] bg-[#12151c] px-2.5 py-1.5 text-xs font-medium text-[#f4f5f7] transition hover:border-[#2dd4bf]/50 hover:bg-[#181c26] disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#13161d] px-3 text-xs font-medium text-[#f3f4f6] transition hover:border-white/[0.18] hover:bg-[#191d26] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 {isEnrichingDepsDev ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2dd4bf]" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#26b5a4]" />
                 ) : (
-                  <Tags className="h-3.5 w-3.5 text-[#2dd4bf]" />
+                  <Tags className="h-3.5 w-3.5 text-[#9ca3af]" />
                 )}
-                <span>Enrich Missing Licenses via deps.dev</span>
+                <span>{t.bsi.enrichButton}</span>
               </button>
 
               {isEnrichingDepsDev && (
                 <button
                   type="button"
                   onClick={onAbortDepsDevEnrich}
-                  className="inline-flex items-center gap-1 rounded border border-[#f43f5e]/35 bg-[#f43f5e]/10 px-2.5 py-1.5 text-xs font-medium text-[#fda4af] transition hover:bg-[#f43f5e]/20"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-[#dc4c64]/30 bg-[#dc4c64]/10 px-2.5 text-xs font-medium text-[#f18f9f] transition hover:bg-[#dc4c64]/18"
                 >
                   <StopCircle className="h-3.5 w-3.5" />
-                  <span>Cancel</span>
+                  <span>{t.common.cancel}</span>
                 </button>
               )}
 
               {isEnrichingDepsDev && depsDevProgress && (
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[11px] tabular text-[#2dd4bf]">
+                  <span className="font-mono text-[11px] text-[#62d4c5] tabular">
                     {depsDevProgress.completed}/{depsDevProgress.total}
                   </span>
-                  <div className="h-1.5 w-20 overflow-hidden bg-white/[0.08]">
+                  <div className="h-1.5 w-20 overflow-hidden rounded-full bg-white/[0.08]">
                     <div
-                      className="h-full bg-[#2dd4bf] transition-all duration-200"
+                      className="h-full bg-[#26b5a4] transition-all duration-200"
                       style={{ width: `${depsDevPct}%` }}
                     />
                   </div>
@@ -310,9 +269,11 @@ export function BsiAuditPanel({
               )}
 
               {!isEnrichingDepsDev && depsDevResult && (
-                <span className="font-mono text-[11px] tabular text-[#9ca3af]">
-                  +{Object.keys(depsDevResult.enrichedLicenses).length} licenses
-                  · +{Object.keys(depsDevResult.enrichedRepoUrls).length} repos
+                <span className="text-xs text-[#9ca3af] tabular">
+                  {t.bsi.enrichResult(
+                    Object.keys(depsDevResult.enrichedLicenses).length,
+                    Object.keys(depsDevResult.enrichedRepoUrls).length,
+                  )}
                 </span>
               )}
             </div>
@@ -321,30 +282,30 @@ export function BsiAuditPanel({
               <button
                 type="button"
                 onClick={onOpenStudio}
-                className="inline-flex items-center gap-1.5 rounded bg-[#f4f5f7] px-3 py-1.5 text-xs font-semibold text-[#08090c] transition hover:bg-white"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-[#f3f4f6] px-3 text-xs font-semibold text-[#090a0d] transition hover:bg-white"
               >
                 <FileCode2 className="h-3.5 w-3.5" />
-                <span>Open SBOM / VEX Studio</span>
+                <span>{t.bsi.openStudio}</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
 
               <button
                 type="button"
                 onClick={onDownloadSbom}
-                className="inline-flex items-center gap-1.5 rounded border border-white/[0.1] bg-[#12151c] px-2.5 py-1.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.2] hover:bg-[#181c26] hover:text-[#f4f5f7]"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#13161d] px-3 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.18] hover:bg-[#191d26] hover:text-[#f3f4f6]"
               >
-                <Download className="h-3.5 w-3.5 text-[#2dd4bf]" />
-                <span>Download SBOM</span>
+                <Download className="h-3.5 w-3.5 text-[#9ca3af]" />
+                <span>{t.bsi.downloadSbom}</span>
               </button>
 
               <button
                 type="button"
                 onClick={onDownloadVex}
-                className="inline-flex items-center gap-1.5 rounded border border-white/[0.1] bg-[#12151c] px-2.5 py-1.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.2] hover:bg-[#181c26] hover:text-[#f4f5f7]"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#13161d] px-3 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.18] hover:bg-[#191d26] hover:text-[#f3f4f6]"
               >
-                <Download className="h-3.5 w-3.5 text-[#eab308]" />
-                <span>Download VEX</span>
-                <span className="font-mono text-[10px] tabular text-[#6b7280]">
+                <Download className="h-3.5 w-3.5 text-[#9ca3af]" />
+                <span>{t.bsi.downloadVex}</span>
+                <span className="font-mono text-[10px] text-[#717887] tabular">
                   ({findings.length})
                 </span>
               </button>
@@ -353,29 +314,36 @@ export function BsiAuditPanel({
         </div>
       </section>
 
-      {/* Grouped BSI TR-03183-2 Compliance Matrix */}
+      {/* Compliance Matrix */}
       <section
-        aria-label="BSI TR-03183-2 compliance matrix"
-        className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 sm:px-6"
+        aria-label={t.bsi.matrixAria}
+        className="mx-auto max-w-[1440px] space-y-5 bg-[#090a0d] px-5 py-5 sm:px-6"
       >
         <div className="flex flex-col gap-2.5 border-b border-white/[0.08] pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="font-display text-sm font-semibold text-[#f4f5f7]">
-              Requirement Coverage Matrix
+            <h2 className="font-display text-sm font-semibold text-[#f3f4f6]">
+              {t.bsi.matrixTitle}
             </h2>
-            <p className="font-mono text-[11px] text-[#6b7280]">
-              Evaluated at {report.generatedAtUtc} · §8.1.14 SBOM/VEX separation
-              enforced
+            <p className="mt-0.5 text-xs text-[#717887] tabular">
+              {t.bsi.evaluatedAt(report.generatedAtUtc)}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                { id: 'all', label: 'All', count: report.totalChecks },
-                { id: 'gap', label: 'Gaps', count: report.gapChecks },
-                { id: 'partial', label: 'Partial', count: report.partialChecks },
-                { id: 'pass', label: 'Pass', count: report.passedChecks },
+                { id: 'all', label: t.bsi.filterAll, count: report.totalChecks },
+                { id: 'gap', label: t.bsi.filterGaps, count: report.gapChecks },
+                {
+                  id: 'partial',
+                  label: t.bsi.filterPartial,
+                  count: report.partialChecks,
+                },
+                {
+                  id: 'pass',
+                  label: t.bsi.filterPass,
+                  count: report.passedChecks,
+                },
               ] as const
             ).map((tab) => {
               const active = statusFilter === tab.id;
@@ -383,18 +351,16 @@ export function BsiAuditPanel({
                 <button
                   key={tab.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setStatusFilter(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-medium transition ${
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs font-medium transition ${
                     active
-                      ? 'border-white/[0.22] bg-[#181c26] text-[#f4f5f7]'
-                      : 'border-white/[0.08] bg-[#0d0f14] text-[#9ca3af] hover:border-white/[0.16] hover:text-[#f4f5f7]'
+                      ? 'border-white/[0.18] bg-[#191d26] text-[#f3f4f6]'
+                      : 'border-white/[0.08] bg-[#0e1015] text-[#9ca3af] hover:border-white/[0.15] hover:text-[#f3f4f6]'
                   }`}
                 >
-                  {active && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#2dd4bf]" />
-                  )}
                   <span>{tab.label}</span>
-                  <span className="font-mono text-[10px] tabular text-[#6b7280]">
+                  <span className="font-mono text-[10px] text-[#717887] tabular">
                     {tab.count}
                   </span>
                 </button>
@@ -404,24 +370,24 @@ export function BsiAuditPanel({
         </div>
 
         {groupedChecks.length === 0 ? (
-          <div className="border border-white/[0.08] bg-[#0d0f14] px-4 py-8 text-center text-xs text-[#9ca3af]">
-            No checks match the selected status filter.
+          <div className="rounded-[8px] border border-white/[0.08] bg-[#0e1015] px-4 py-8 text-center text-xs text-[#9ca3af]">
+            {t.bsi.emptyFiltered}
           </div>
         ) : (
           <div className="space-y-4">
             {groupedChecks.map((group) => (
               <div
                 key={group.key}
-                className="border border-white/[0.08] bg-[#12151c]"
+                className="overflow-hidden rounded-[8px] border border-white/[0.08] bg-[#13161d]"
               >
-                <div className="flex flex-col gap-0.5 border-b border-white/[0.08] bg-[#0d0f14] px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-0.5 border-b border-white/[0.08] bg-[#0e1015] px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-2">
-                    <ShieldCheck className="h-3.5 w-3.5 text-[#2dd4bf]" />
-                    <h3 className="font-display text-xs font-semibold uppercase tracking-[0.05em] text-[#f4f5f7]">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#9ca3af]" />
+                    <h3 className="text-xs font-semibold text-[#f3f4f6]">
                       {group.title}
                     </h3>
                   </div>
-                  <span className="text-[11px] text-[#6b7280]">
+                  <span className="text-[11px] text-[#717887]">
                     {group.subtitle}
                   </span>
                 </div>
@@ -432,48 +398,43 @@ export function BsiAuditPanel({
                       key={check.id}
                       className="grid grid-cols-1 gap-3 px-4 py-3 md:grid-cols-12 md:items-center"
                     >
-                      {/* Section & Label */}
-                      <div className="space-y-1 md:col-span-4">
-                        <div className="flex items-center gap-2">
-                          <span className="rounded border border-white/[0.1] bg-[#08090c] px-1.5 py-0.5 font-mono text-[10px] tabular text-[#9ca3af]">
-                            §{check.bsiSection}
-                          </span>
-                          <span className="text-xs font-medium text-[#f4f5f7]">
-                            {check.label}
-                          </span>
-                        </div>
+                      <div className="flex items-center gap-2 md:col-span-4">
+                        <Badge tone="neutral" mono>
+                          §{check.bsiSection}
+                        </Badge>
+                        <span className="text-xs font-medium text-[#f3f4f6]">
+                          {check.label}
+                        </span>
                       </div>
 
-                      {/* Honest Technical Details */}
                       <div className="text-xs leading-relaxed text-[#9ca3af] md:col-span-5">
                         {check.details}
                       </div>
 
-                      {/* Coverage Bar + Status Pill */}
                       <div className="flex items-center justify-between gap-3 md:col-span-3 md:justify-end">
-                        <div className="w-28 space-y-1">
-                          <div className="flex items-center justify-between font-mono text-[10px] tabular text-[#9ca3af]">
+                        <div className="w-24 space-y-1">
+                          <div className="flex items-center justify-between font-mono text-[10px] text-[#9ca3af] tabular">
                             <span>
                               {check.coveredCount}/{check.totalCount}
                             </span>
-                            <span className="text-[#f4f5f7]">
+                            <span className="text-[#f3f4f6]">
                               {check.coveragePercent}%
                             </span>
                           </div>
-                          <div className="h-1 w-full overflow-hidden bg-white/[0.08]">
+                          <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
                             <div
                               className={`h-full transition-all duration-300 ${
                                 check.status === 'pass'
-                                  ? 'bg-[#34d399]'
+                                  ? 'bg-[#26b5a4]'
                                   : check.status === 'partial'
-                                    ? 'bg-[#eab308]'
-                                    : 'bg-[#f43f5e]'
+                                    ? 'bg-[#d99b26]'
+                                    : 'bg-[#dc4c64]'
                               }`}
                               style={{ width: `${check.coveragePercent}%` }}
                             />
                           </div>
                         </div>
-                        <StatusPill status={check.status} />
+                        <StatusBadge status={check.status} />
                       </div>
                     </div>
                   ))}
@@ -483,27 +444,27 @@ export function BsiAuditPanel({
           </div>
         )}
 
-        {/* Honest Compliance & CSAF-VEX Notes */}
+        {/* Limitations & Notes */}
         <section
-          aria-label="Lockfile limitations and compliance notes"
-          className="border border-white/[0.08] bg-[#0d0f14]"
+          aria-label={t.bsi.notesAria}
+          className="overflow-hidden rounded-[8px] border border-white/[0.08] bg-[#0e1015]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-2.5">
             <div className="flex items-center gap-2">
-              <Info className="h-3.5 w-3.5 text-[#2dd4bf]" />
-              <h3 className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-[#d1d5db]">
-                Honest Lockfile Limitations &amp; CSAF-VEX Architecture Notes
+              <Info className="h-3.5 w-3.5 text-[#9ca3af]" />
+              <h3 className="text-xs font-medium text-[#d1d5db]">
+                {t.bsi.notesTitle}
               </h3>
             </div>
-            <span className="font-mono text-[10px] tabular text-[#6b7280]">
-              {findings.length} VEX advisories isolated from SBOM (§8.1.14)
+            <span className="text-[11px] text-[#717887] tabular">
+              {t.bsi.notesVexCount(findings.length)}
             </span>
           </div>
 
           <ul className="divide-y divide-white/[0.06] text-xs text-[#9ca3af]">
             {report.complianceNotes.map((note, idx) => (
               <li key={idx} className="flex items-start gap-2.5 px-4 py-2.5">
-                <FileCheck2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6b7280]" />
+                <FileCheck2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#717887]" />
                 <span className="leading-relaxed">{note}</span>
               </li>
             ))}
@@ -514,27 +475,28 @@ export function BsiAuditPanel({
   );
 }
 
-function StatusPill({ status }: { status: BsiCheckStatus }) {
+function StatusBadge({ status }: { status: BsiCheckStatus }) {
+  const { t } = useT();
   if (status === 'pass') {
     return (
-      <span className="inline-flex w-18 shrink-0 items-center justify-center gap-1 rounded border border-[#34d399]/25 bg-[#34d399]/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#6ee7b7]">
+      <Badge tone="accent" className="min-w-[76px]">
         <CheckCircle2 className="h-3 w-3" />
-        Pass
-      </span>
+        {t.bsi.status.pass}
+      </Badge>
     );
   }
   if (status === 'partial') {
     return (
-      <span className="inline-flex w-18 shrink-0 items-center justify-center gap-1 rounded border border-[#eab308]/25 bg-[#eab308]/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#fde047]">
+      <Badge tone="warning" className="min-w-[76px]">
         <AlertCircle className="h-3 w-3" />
-        Partial
-      </span>
+        {t.bsi.status.partial}
+      </Badge>
     );
   }
   return (
-    <span className="inline-flex w-18 shrink-0 items-center justify-center gap-1 rounded border border-[#f43f5e]/25 bg-[#f43f5e]/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#fda4af]">
+    <Badge tone="danger" className="min-w-[76px]">
       <XCircle className="h-3 w-3" />
-      Gap
-    </span>
+      {t.bsi.status.gap}
+    </Badge>
   );
 }

@@ -12,7 +12,6 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Tags,
   Upload,
   X,
@@ -23,6 +22,8 @@ import type {
   OsvScanProgress,
 } from '../core/types';
 import type { DepsDevEnrichProgress } from '../core/security/depsDevClient';
+import { SUPPORTED_LOCALES, useT } from '../i18n';
+import { Badge } from './Badge';
 import { BrandMark } from './BrandMark';
 import type { WorkspaceViewId } from './CommandPalette';
 import type { DemoKind } from './WelcomeStage';
@@ -86,6 +87,7 @@ export function HeaderBar({
   onDownloadSbom,
   onDownloadVex,
 }: HeaderBarProps) {
+  const { t, locale, setLocale } = useT();
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [repoInput, setRepoInput] = useState('');
@@ -97,7 +99,6 @@ export function HeaderBar({
   const hasGraph = Boolean(graph);
   const busyLoading = isAnalyzing || isFetchingGitHub;
 
-  // Close popovers on outside click or Escape
   useEffect(() => {
     if (!switcherOpen && !exportOpen) return;
 
@@ -136,29 +137,29 @@ export function HeaderBar({
 
   const osvProgressLabel = osvProgress
     ? osvProgress.phase === 'querybatch'
-      ? `batch ${osvProgress.completed}/${osvProgress.total}`
+      ? t.header.osvBatch(osvProgress.completed, osvProgress.total)
       : osvProgress.phase === 'vulns'
-        ? `vulns ${osvProgress.completed}/${osvProgress.total}`
-        : 'finalizing'
-    : 'scanning';
+        ? t.header.osvVulns(osvProgress.completed, osvProgress.total)
+        : t.header.osvFinalizing
+    : t.header.osvScanning;
 
-  const depsProgressLabel = depsDevProgress
-    ? `${depsDevProgress.completed}/${depsDevProgress.total}`
-    : 'running';
+  const depsCancelLabel = depsDevProgress
+    ? t.header.depsCancelLabel(depsDevProgress.completed, depsDevProgress.total)
+    : t.header.depsRunning;
 
   return (
-    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0d0f14]/95 px-3 backdrop-blur-md sm:px-4">
-      {/* Left: BrandMark + Lockfile Switcher Pill / Compare Lockfiles */}
+    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0e1015] px-3 sm:px-4">
+      {/* Left: BrandMark + Lockfile Switcher / Compare */}
       <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
           onClick={onReturnWelcome}
-          title="Return to LockPrism Welcome Stage"
-          className="group flex shrink-0 items-center gap-2 rounded-md py-1 pr-1 text-left transition hover:opacity-90 focus:outline-none"
+          title={t.header.brandTitle}
+          className="flex shrink-0 items-center gap-2 rounded-[6px] py-1 pr-1 text-left transition hover:opacity-90"
         >
           <BrandMark size={22} className="shrink-0" />
           <span
-            className={`font-display text-sm font-semibold tracking-tight text-[#f4f5f7] ${
+            className={`text-sm font-semibold tracking-tight text-[#f3f4f6] ${
               hasGraph ? 'hidden sm:inline' : 'inline'
             }`}
           >
@@ -176,63 +177,59 @@ export function HeaderBar({
               }}
               aria-expanded={switcherOpen}
               aria-haspopup="dialog"
-              title="Switch active lockfile, load demo, or fetch GitHub repo"
-              className={`inline-flex h-7 max-w-[104px] items-center gap-1.5 rounded-md border px-2 text-xs transition sm:max-w-none ${
+              aria-label={t.header.switcherAria}
+              title={t.header.switcherTitle}
+              className={`inline-flex h-7 max-w-[92px] items-center gap-1.5 rounded-[6px] border px-2 text-xs transition sm:max-w-none ${
                 switcherOpen
-                  ? 'border-white/[0.18] bg-[#181c26] text-[#f4f5f7]'
-                  : 'border-white/[0.08] bg-[#12151c] text-[#f4f5f7] hover:border-white/[0.16] hover:bg-[#181c26]'
+                  ? 'border-white/[0.18] bg-[#191d26] text-[#f3f4f6]'
+                  : 'border-white/[0.08] bg-[#13161d] text-[#f3f4f6] hover:border-white/[0.15] hover:bg-[#191d26]'
               }`}
             >
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#2dd4bf]"
-                aria-hidden="true"
-              />
-              <span className="truncate font-mono text-[11px] font-medium sm:max-w-[240px] xl:max-w-[300px]">
+              <span className="truncate font-mono text-[11px] font-medium sm:max-w-[220px] xl:max-w-[280px]">
                 {graph.rootName}
-                <span className="hidden sm:inline text-[#9ca3af]">
+                <span className="hidden text-[#9ca3af] sm:inline">
                   @{graph.rootVersion}
                 </span>
               </span>
-              <span className="hidden shrink-0 font-mono text-[10px] text-[#6b7280] lg:inline tabular">
-                · {graph.format} · {graph.nodes.length} pkgs
+              <span className="hidden shrink-0 text-[11px] text-[#717887] lg:inline tabular">
+                · {t.common.packagesShort(graph.nodes.length)}
               </span>
-              <ChevronDown className="h-3 w-3 shrink-0 text-[#6b7280]" />
+              <ChevronDown className="h-3 w-3 shrink-0 text-[#717887]" />
             </button>
 
             {switcherOpen && (
               <div
                 role="dialog"
-                aria-label="Lockfile Switcher"
-                className="animate-lp-fade-up absolute left-0 top-full z-50 mt-2 w-[min(372px,calc(100vw-1.5rem))] rounded-xl border border-white/[0.12] bg-[#12151c]/95 p-3.5 shadow-2xl backdrop-blur-xl hairline-top"
+                aria-label={t.header.switcherAria}
+                className="animate-lp-fade-up absolute left-0 top-full z-50 mt-2 w-[min(360px,calc(100vw-1.5rem))] rounded-[8px] border border-white/[0.12] bg-[#13161d] p-3.5 shadow-xl shadow-black/60"
               >
                 <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
                   <div className="min-w-0">
-                    <p className="font-display text-xs font-semibold text-[#f4f5f7]">
-                      Switch Active Lockfile
+                    <p className="text-xs font-semibold text-[#f3f4f6]">
+                      {t.header.switcherHeading}
                     </p>
-                    <p className="truncate font-mono text-[10px] text-[#6b7280]">
+                    <p className="truncate font-mono text-[11px] text-[#717887]">
                       {sourceLabel ?? `${graph.rootName}@${graph.rootVersion}`}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setSwitcherOpen(false)}
-                    aria-label="Close lockfile switcher"
-                    className="rounded p-1 text-[#6b7280] transition hover:bg-white/[0.06] hover:text-[#f4f5f7]"
+                    aria-label={t.header.switcherCloseAria}
+                    className="rounded-[6px] p-1 text-[#9ca3af] transition hover:bg-white/[0.06] hover:text-[#f3f4f6]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
                 <div className="mt-3 space-y-3">
-                  {/* Local File Upload */}
                   <div>
                     <input
                       ref={fileInputRef}
                       type="file"
                       accept=".json,.yaml,.yml,.lock,application/json,text/yaml"
                       className="sr-only"
-                      aria-label="Upload lockfile from computer"
+                      aria-label={t.header.uploadAria}
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (file) {
@@ -246,27 +243,25 @@ export function HeaderBar({
                       type="button"
                       disabled={busyLoading}
                       onClick={() => fileInputRef.current?.click()}
-                      className="flex w-full items-center justify-between rounded-md border border-dashed border-white/[0.16] bg-[#0d0f14] px-3 py-2 text-xs text-[#f4f5f7] transition hover:border-[#2dd4bf]/50 hover:bg-[#181c26] disabled:opacity-50"
+                      className="flex h-9 w-full items-center justify-between rounded-[6px] border border-dashed border-white/[0.15] bg-[#0e1015] px-3 text-xs text-[#f3f4f6] transition hover:border-white/[0.26] hover:bg-[#191d26] disabled:opacity-50"
                     >
                       <span className="inline-flex items-center gap-2 font-medium">
                         {isAnalyzing ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2dd4bf]" />
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#26b5a4]" />
                         ) : (
-                          <Upload className="h-3.5 w-3.5 text-[#2dd4bf]" />
+                          <Upload className="h-3.5 w-3.5 text-[#9ca3af]" />
                         )}
-                        <span>Upload Local Lockfile...</span>
+                        <span>{t.header.uploadButton}</span>
                       </span>
-                      <span className="font-mono text-[10px] text-[#6b7280]">
-                        or drop anywhere
+                      <span className="text-[11px] text-[#717887]">
+                        {t.header.uploadHint}
                       </span>
                     </button>
                   </div>
 
-                  {/* Quick Demos */}
                   <div className="space-y-1.5">
-                    <span className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-[#6b7280]">
-                      <Sparkles className="h-3 w-3 text-[#2dd4bf]" />
-                      Local Demo Fixtures
+                    <span className="block text-[11px] font-medium text-[#9ca3af]">
+                      {t.header.examplesLabel}
                     </span>
                     <div className="grid grid-cols-3 gap-1.5">
                       <button
@@ -276,9 +271,9 @@ export function HeaderBar({
                           setSwitcherOpen(false);
                           onLoadDemo('npm');
                         }}
-                        className="rounded-md border border-white/[0.08] bg-[#181c26] px-2 py-1.5 text-center text-[11px] font-medium text-[#f4f5f7] transition hover:border-white/[0.18] hover:bg-[#1f2431] disabled:opacity-50"
+                        className="h-7 rounded-[6px] border border-white/[0.08] bg-[#191d26] px-2 text-center text-[11px] font-medium text-[#d1d5db] transition hover:border-white/[0.16] hover:text-[#f3f4f6] disabled:opacity-50"
                       >
-                        npm Demo
+                        {t.header.exampleNpm}
                       </button>
                       <button
                         type="button"
@@ -287,9 +282,9 @@ export function HeaderBar({
                           setSwitcherOpen(false);
                           onLoadDemo('pnpm');
                         }}
-                        className="rounded-md border border-white/[0.08] bg-[#181c26] px-2 py-1.5 text-center text-[11px] font-medium text-[#f4f5f7] transition hover:border-white/[0.18] hover:bg-[#1f2431] disabled:opacity-50"
+                        className="h-7 rounded-[6px] border border-white/[0.08] bg-[#191d26] px-2 text-center text-[11px] font-medium text-[#d1d5db] transition hover:border-white/[0.16] hover:text-[#f3f4f6] disabled:opacity-50"
                       >
-                        pnpm v9
+                        {t.header.examplePnpm}
                       </button>
                       <button
                         type="button"
@@ -298,21 +293,20 @@ export function HeaderBar({
                           setSwitcherOpen(false);
                           onLoadDemo('cargo');
                         }}
-                        className="rounded-md border border-white/[0.08] bg-[#181c26] px-2 py-1.5 text-center text-[11px] font-medium text-[#f4f5f7] transition hover:border-white/[0.18] hover:bg-[#1f2431] disabled:opacity-50"
+                        className="h-7 rounded-[6px] border border-white/[0.08] bg-[#191d26] px-2 text-center text-[11px] font-medium text-[#d1d5db] transition hover:border-white/[0.16] hover:text-[#f3f4f6] disabled:opacity-50"
                       >
-                        Cargo.lock
+                        {t.header.exampleCargo}
                       </button>
                     </div>
                   </div>
 
-                  {/* GitHub Fetch */}
                   <form onSubmit={handleGitHubSubmit} className="space-y-1.5">
                     <label
                       htmlFor="header-github-repo-input"
-                      className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-[#6b7280]"
+                      className="flex items-center gap-1.5 text-[11px] font-medium text-[#9ca3af]"
                     >
-                      <GitBranch className="h-3 w-3" />
-                      Public GitHub Repo (raw.githubusercontent.com)
+                      <GitBranch className="h-3 w-3 text-[#717887]" />
+                      <span>{t.header.githubLabel}</span>
                     </label>
                     <div className="flex items-center gap-1.5">
                       <input
@@ -320,25 +314,25 @@ export function HeaderBar({
                         type="text"
                         value={repoInput}
                         onChange={(e) => setRepoInput(e.target.value)}
-                        placeholder="owner/repo"
+                        placeholder={t.header.githubPlaceholder}
+                        data-focus-ring="inset"
                         disabled={busyLoading}
-                        className="min-w-0 flex-1 rounded-md border border-white/[0.1] bg-[#08090c] px-2.5 py-1.5 font-mono text-xs text-[#f4f5f7] placeholder:text-[#6b7280] focus:border-[#2dd4bf]/60 focus:outline-none disabled:opacity-50"
+                        className="h-8 min-w-0 flex-1 rounded-[6px] border border-white/[0.1] bg-[#090a0d] px-2.5 font-mono text-xs text-[#f3f4f6] placeholder:font-sans placeholder:text-[#717887] focus:border-[#26b5a4] disabled:opacity-50"
                       />
                       <button
                         type="submit"
                         disabled={busyLoading || repoInput.trim().length === 0}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#f4f5f7] px-2.5 py-1.5 text-xs font-medium text-[#08090c] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-[6px] bg-[#f3f4f6] px-3 text-xs font-medium text-[#090a0d] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         {isFetchingGitHub ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
-                          <span>Load</span>
+                          <span>{t.common.load}</span>
                         )}
                       </button>
                     </div>
                   </form>
 
-                  {/* Footer Actions */}
                   <div className="flex items-center justify-between border-t border-white/[0.08] pt-2.5">
                     <button
                       type="button"
@@ -346,10 +340,10 @@ export function HeaderBar({
                         setSwitcherOpen(false);
                         onReturnWelcome();
                       }}
-                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#9ca3af] transition hover:text-[#f4f5f7]"
+                      className="inline-flex items-center gap-1.5 rounded-[6px] text-xs font-medium text-[#9ca3af] transition hover:text-[#f3f4f6]"
                     >
-                      <Home className="h-3 w-3" />
-                      <span>Welcome Stage</span>
+                      <Home className="h-3.5 w-3.5" />
+                      <span>{t.header.startPage}</span>
                     </button>
                     <button
                       type="button"
@@ -357,10 +351,10 @@ export function HeaderBar({
                         setSwitcherOpen(false);
                         onNavigateView('diff');
                       }}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2dd4bf] transition hover:underline"
+                      className="inline-flex items-center gap-1.5 rounded-[6px] text-xs font-medium text-[#62d4c5] transition hover:underline"
                     >
-                      <GitCompareArrows className="h-3 w-3" />
-                      <span>Compare in PR Diff</span>
+                      <GitCompareArrows className="h-3.5 w-3.5" />
+                      <span>{t.header.compareInDiff}</span>
                     </button>
                   </div>
                 </div>
@@ -373,75 +367,69 @@ export function HeaderBar({
             onClick={() =>
               onNavigateView(activeView === 'diff' ? 'graph' : 'diff')
             }
-            className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition ${
+            className={`inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2 text-xs font-medium transition sm:px-2.5 ${
               activeView === 'diff'
-                ? 'border-[#2dd4bf]/35 bg-[#2dd4bf]/10 text-[#2dd4bf]'
-                : 'border-white/[0.08] bg-[#12151c] text-[#9ca3af] hover:border-white/[0.16] hover:text-[#f4f5f7]'
+                ? 'border-[#26b5a4]/35 bg-[#26b5a4]/10 text-[#62d4c5]'
+                : 'border-white/[0.08] bg-[#13161d] text-[#9ca3af] hover:border-white/[0.15] hover:text-[#f3f4f6]'
             }`}
           >
             <GitCompareArrows className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden sm:inline">Compare Lockfiles</span>
-            <span className="sm:hidden">Diff</span>
+            <span className="hidden sm:inline">{t.header.compareButton}</span>
+            <span className="sm:hidden">{t.views.diffShort}</span>
           </button>
         )}
       </div>
 
-      {/* Center: Global ⌘K Command Palette Trigger (desktop) */}
+      {/* Center: Command Palette Trigger (desktop) */}
       <div className="hidden flex-1 justify-center px-2 md:flex">
         <button
           type="button"
           onClick={onOpenCommandPalette}
-          className="flex h-7 w-full max-w-sm items-center justify-between gap-2 rounded-md border border-white/[0.08] bg-[#12151c] px-2.5 text-xs text-[#9ca3af] transition hover:border-white/[0.16] hover:bg-[#181c26] hover:text-[#f4f5f7]"
+          className="flex h-7 w-full max-w-sm items-center justify-between gap-2 rounded-[6px] border border-white/[0.08] bg-[#13161d] px-2.5 text-xs text-[#9ca3af] transition hover:border-white/[0.15] hover:bg-[#191d26] hover:text-[#f3f4f6]"
         >
           <span className="flex min-w-0 items-center gap-2">
-            <Search className="h-3.5 w-3.5 shrink-0 text-[#6b7280]" />
-            <span className="truncate">
-              Search packages, CVEs, commands...
-            </span>
+            <Search className="h-3.5 w-3.5 shrink-0 text-[#717887]" />
+            <span className="truncate">{t.header.searchPlaceholder}</span>
           </span>
-          <kbd className="shrink-0 rounded border border-white/[0.1] bg-[#0d0f14] px-1.5 py-0.5 font-mono text-[10px] text-[#9ca3af]">
+          <kbd className="shrink-0 rounded-[4px] border border-white/[0.1] bg-[#0e1015] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[#9ca3af]">
             ⌘K
           </kbd>
         </button>
       </div>
 
-      {/* Right: Mobile Search + Network Audit + OSV Scan + deps.dev + Export */}
+      {/* Right: Search (mobile) + Network + OSV + deps.dev + Export + Language */}
       <div className="flex shrink-0 items-center gap-1.5">
         <button
           type="button"
           onClick={onOpenCommandPalette}
-          aria-label="Open command palette"
-          title="Search packages, CVEs, commands (⌘K)"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.08] bg-[#12151c] text-[#9ca3af] transition hover:border-white/[0.16] hover:text-[#f4f5f7] md:hidden"
+          aria-label={t.header.searchMobileAria}
+          title={t.header.searchMobileTitle}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-white/[0.08] bg-[#13161d] text-[#9ca3af] transition hover:border-white/[0.15] hover:text-[#f3f4f6] md:hidden"
         >
           <Search className="h-3.5 w-3.5" />
         </button>
 
-        {/* Live Outbound Network Audit Telemetry */}
-        <div className="[&_button]:h-7 [&_button]:max-w-[96px] [&_button]:px-1.5 [&_button]:py-0 sm:[&_button]:max-w-none sm:[&_button]:px-2.5">
-          <NetworkAuditPopover
-            entries={networkEntries}
-            onClear={onClearNetworkLog}
-          />
-        </div>
+        <NetworkAuditPopover
+          entries={networkEntries}
+          onClear={onClearNetworkLog}
+        />
 
-        {/* Explicit Opt-In OSV Scan */}
         {hasGraph && (
           <div className="flex items-center gap-1">
             {isScanningOsv ? (
               <>
-                <span className="hidden items-center gap-1.5 rounded-md border border-[#2dd4bf]/25 bg-[#2dd4bf]/10 px-2 py-1 font-mono text-[10px] text-[#2dd4bf] lg:inline-flex tabular">
-                  <Loader2 className="h-3 w-3 animate-spin" />
+                <span className="hidden h-7 items-center gap-1.5 rounded-[6px] border border-[#26b5a4]/30 bg-[#26b5a4]/10 px-2 text-xs text-[#62d4c5] lg:inline-flex tabular">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   <span>{osvProgressLabel}</span>
                 </span>
                 <button
                   type="button"
                   onClick={onAbortOsvScan}
-                  title="Cancel OSV vulnerability scan"
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-[#f43f5e]/30 bg-[#f43f5e]/12 px-2 text-[11px] font-medium text-[#fda4af] transition hover:bg-[#f43f5e]/20"
+                  title={t.header.osvCancelTitle}
+                  className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-[#dc4c64]/30 bg-[#dc4c64]/10 px-2 text-xs font-medium text-[#f18f9f] transition hover:bg-[#dc4c64]/18"
                 >
                   <Loader2 className="h-3 w-3 animate-spin lg:hidden" />
-                  <span>Cancel</span>
+                  <span>{t.common.cancel}</span>
                 </button>
               </>
             ) : (
@@ -449,29 +437,30 @@ export function HeaderBar({
                 type="button"
                 onClick={onStartOsvScan}
                 disabled={!graph || graph.nodes.length === 0}
-                title="Opt-in OSV.dev scan (sends PURLs only, never raw lockfile)"
-                className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 sm:px-2.5 ${
+                title={t.header.osvScanTitle}
+                aria-label={t.header.osvScanLabel}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 sm:px-2.5 ${
                   hasScannedOsv
                     ? vulnCount > 0
-                      ? 'border-[#f43f5e]/30 bg-[#f43f5e]/10 text-[#fda4af] hover:bg-[#f43f5e]/18'
-                      : 'border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7] hover:bg-[#34d399]/18'
-                    : 'border-white/[0.08] bg-[#12151c] text-[#f4f5f7] hover:border-white/[0.16] hover:bg-[#181c26]'
+                      ? 'border-[#dc4c64]/30 bg-[#dc4c64]/10 text-[#f18f9f] hover:bg-[#dc4c64]/18'
+                      : 'border-[#26b5a4]/30 bg-[#26b5a4]/10 text-[#62d4c5] hover:bg-[#26b5a4]/18'
+                    : 'border-white/[0.08] bg-[#13161d] text-[#d1d5db] hover:border-white/[0.15] hover:bg-[#191d26] hover:text-[#f3f4f6]'
                 }`}
               >
                 {hasScannedOsv ? (
                   vulnCount > 0 ? (
-                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#f43f5e]" />
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#dc4c64]" />
                   ) : (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#34d399]" />
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#26b5a4]" />
                   )
                 ) : (
-                  <Radar className="h-3.5 w-3.5 shrink-0 text-[#2dd4bf]" />
+                  <Radar className="h-3.5 w-3.5 shrink-0 text-[#9ca3af]" />
                 )}
                 <span className="hidden sm:inline">
-                  {hasScannedOsv ? 'OSV' : 'OSV Scan'}
+                  {hasScannedOsv ? 'OSV' : t.header.osvScanLabel}
                 </span>
                 {hasScannedOsv && (
-                  <span className="font-mono text-[10px] font-semibold tabular">
+                  <span className="font-mono text-[11px] font-semibold tabular">
                     {vulnCount}
                   </span>
                 )}
@@ -480,35 +469,34 @@ export function HeaderBar({
           </div>
         )}
 
-        {/* Explicit Opt-In deps.dev Enrichment (sm+ in header; always in BSI Audit & ⌘K) */}
         {hasGraph && (
           <div className="hidden items-center gap-1 sm:flex">
             {isEnrichingDepsDev ? (
               <button
                 type="button"
                 onClick={onAbortDepsDevEnrich}
-                title="Cancel deps.dev metadata enrichment"
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#f43f5e]/30 bg-[#f43f5e]/12 px-2 text-[11px] font-medium text-[#fda4af] transition hover:bg-[#f43f5e]/20 tabular"
+                title={t.header.depsCancelTitle}
+                className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-[#dc4c64]/30 bg-[#dc4c64]/10 px-2.5 text-xs font-medium text-[#f18f9f] transition hover:bg-[#dc4c64]/18 tabular"
               >
                 <Loader2 className="h-3 w-3 animate-spin" />
-                <span>Cancel ({depsProgressLabel})</span>
+                <span>{depsCancelLabel}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onStartDepsDevEnrich}
                 disabled={!graph || graph.nodes.length === 0}
-                title="Opt-in deps.dev SPDX license & repository URL enrichment"
-                className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                title={t.header.depsTitle}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
                   depsDevResult
-                    ? 'border-[#2dd4bf]/25 bg-[#2dd4bf]/10 text-[#2dd4bf] hover:bg-[#2dd4bf]/15'
-                    : 'border-white/[0.08] bg-[#12151c] text-[#9ca3af] hover:border-white/[0.16] hover:bg-[#181c26] hover:text-[#f4f5f7]'
+                    ? 'border-[#26b5a4]/30 bg-[#26b5a4]/10 text-[#62d4c5] hover:bg-[#26b5a4]/18'
+                    : 'border-white/[0.08] bg-[#13161d] text-[#9ca3af] hover:border-white/[0.15] hover:bg-[#191d26] hover:text-[#f3f4f6]'
                 }`}
               >
                 <Tags className="h-3.5 w-3.5 shrink-0" />
                 <span>deps.dev</span>
                 {depsDevResult && (
-                  <span className="font-mono text-[10px] tabular">
+                  <span className="font-mono text-[11px] tabular">
                     +{depsDevResult.enrichedCount}
                   </span>
                 )}
@@ -517,112 +505,133 @@ export function HeaderBar({
           </div>
         )}
 
-        {/* Export Split / Popover Button */}
-        <div ref={exportRef} className="relative">
-          <button
-            type="button"
-            disabled={!hasGraph}
-            onClick={() => {
-              setSwitcherOpen(false);
-              setExportOpen((prev) => !prev);
-            }}
-            aria-expanded={exportOpen}
-            aria-haspopup="menu"
-            title={
-              hasGraph
-                ? 'Export CycloneDX 1.6 SBOM or separate VEX JSON'
-                : 'Load a lockfile to enable CycloneDX exports'
-            }
-            className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition sm:px-2.5 ${
-              hasGraph
-                ? 'bg-[#f4f5f7] text-[#08090c] hover:bg-white'
-                : 'cursor-not-allowed border border-white/[0.08] bg-[#12151c] text-[#6b7280] opacity-50'
-            }`}
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden sm:inline">Export</span>
-            <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
-          </button>
-
-          {exportOpen && hasGraph && (
-            <div
-              role="menu"
-              aria-label="Export CycloneDX Artifacts"
-              className="animate-lp-fade-up absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-white/[0.12] bg-[#12151c]/95 p-1.5 shadow-2xl backdrop-blur-xl hairline-top"
+        {/* Export Menu (hidden on welcome view for a calmer entry header) */}
+        {hasGraph && (
+          <div ref={exportRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setSwitcherOpen(false);
+                setExportOpen((prev) => !prev);
+              }}
+              aria-expanded={exportOpen}
+              aria-haspopup="menu"
+              aria-label={t.header.exportLabel}
+              title={t.header.exportTitleReady}
+              className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-[#f3f4f6] px-2 text-xs font-medium text-[#090a0d] transition hover:bg-white sm:px-2.5"
             >
-              <div className="border-b border-white/[0.08] px-2.5 py-2">
-                <p className="font-mono text-[10px] uppercase tracking-wider text-[#6b7280]">
-                  BSI TR-03183-2 §8.1.14 Compliant
-                </p>
+              <Download className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">{t.header.exportLabel}</span>
+              <ChevronDown className="hidden h-3 w-3 shrink-0 opacity-70 sm:inline" />
+            </button>
+
+            {exportOpen && (
+              <div
+                role="menu"
+                aria-label={t.header.exportMenuAria}
+                className="animate-lp-fade-up absolute right-0 top-full z-50 mt-2 w-72 rounded-[8px] border border-white/[0.12] bg-[#13161d] p-1.5 shadow-xl shadow-black/60"
+              >
+                <div className="border-b border-white/[0.08] px-2.5 py-2">
+                  <p className="text-[11px] font-medium text-[#9ca3af]">
+                    {t.header.exportMenuHeader}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportOpen(false);
+                    onDownloadSbom();
+                  }}
+                  className="mt-1 flex w-full items-start justify-between gap-2 rounded-[6px] px-2.5 py-2 text-left transition hover:bg-white/[0.05]"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-[#f3f4f6]">
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#26b5a4]" />
+                      <span>{t.header.exportSbomTitle}</span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[#9ca3af]">
+                      {t.header.exportSbomDesc}
+                    </p>
+                  </div>
+                  <Badge tone="neutral" mono>
+                    §8.1.14
+                  </Badge>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportOpen(false);
+                    onDownloadVex();
+                  }}
+                  className="flex w-full items-start justify-between gap-2 rounded-[6px] px-2.5 py-2 text-left transition hover:bg-white/[0.05]"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-[#f3f4f6]">
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#9ca3af]" />
+                      <span>{t.header.exportVexTitle}</span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[#9ca3af]">
+                      {t.header.exportVexDesc}
+                    </p>
+                  </div>
+                  <Badge tone={vulnCount > 0 ? 'warning' : 'neutral'} mono>
+                    {vulnCount}
+                  </Badge>
+                </button>
+
+                <div className="my-1 border-t border-white/[0.08]" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportOpen(false);
+                    onNavigateView('studio');
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-[6px] px-2.5 py-2 text-left text-xs font-medium text-[#62d4c5] transition hover:bg-white/[0.05]"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <FileCode2 className="h-3.5 w-3.5" />
+                    <span>{t.header.exportOpenStudio}</span>
+                  </span>
+                  <kbd className="rounded-[4px] border border-white/[0.1] bg-[#0e1015] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[#9ca3af]">
+                    4
+                  </kbd>
+                </button>
               </div>
+            )}
+          </div>
+        )}
 
+        {/* Language Switcher (DE | EN) */}
+        <div
+          role="group"
+          aria-label={t.header.languageSwitcherAria}
+          className="inline-flex h-7 shrink-0 items-center rounded-[6px] border border-white/[0.08] bg-[#13161d] p-0.5"
+        >
+          {SUPPORTED_LOCALES.map((option) => {
+            const isActive = locale === option.code;
+            return (
               <button
+                key={option.code}
                 type="button"
-                role="menuitem"
-                onClick={() => {
-                  setExportOpen(false);
-                  onDownloadSbom();
-                }}
-                className="mt-1 flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.06]"
+                aria-pressed={isActive}
+                aria-label={t.header.switchToLanguage(option.nativeName)}
+                onClick={() => setLocale(option.code)}
+                className={`inline-flex h-full items-center justify-center rounded-[4px] px-1.5 text-[11px] font-medium transition ${
+                  isActive
+                    ? 'bg-[#222733] text-[#f3f4f6]'
+                    : 'text-[#717887] hover:text-[#d1d5db]'
+                }`}
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-[#f4f5f7]">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#34d399]" />
-                    <span>Download CycloneDX 1.6 SBOM</span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-[#9ca3af]">
-                    Pure inventory · 0 vulnerabilities field
-                  </p>
-                </div>
-                <span className="shrink-0 rounded border border-[#34d399]/25 bg-[#34d399]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#6ee7b7]">
-                  §8.1.14
-                </span>
+                {option.label}
               </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setExportOpen(false);
-                  onDownloadVex();
-                }}
-                className="flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.06]"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-[#f4f5f7]">
-                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#2dd4bf]" />
-                    <span>Download Separate VEX JSON</span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-[#9ca3af]">
-                    Linked to SBOM components by bom-ref
-                  </p>
-                </div>
-                <span className="shrink-0 rounded border border-white/[0.1] bg-[#0d0f14] px-1.5 py-0.5 font-mono text-[10px] text-[#9ca3af] tabular">
-                  {vulnCount}
-                </span>
-              </button>
-
-              <div className="my-1 border-t border-white/[0.08]" />
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setExportOpen(false);
-                  onNavigateView('studio');
-                }}
-                className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[#2dd4bf] transition hover:bg-white/[0.06]"
-              >
-                <span className="flex items-center gap-1.5">
-                  <FileCode2 className="h-3.5 w-3.5" />
-                  <span>Open SBOM / VEX Studio</span>
-                </span>
-                <kbd className="rounded border border-white/[0.1] bg-[#0d0f14] px-1.5 py-0.5 font-mono text-[10px] text-[#9ca3af]">
-                  4
-                </kbd>
-              </button>
-            </div>
-          )}
+            );
+          })}
         </div>
       </div>
     </header>

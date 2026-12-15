@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from 'react';
 import dagre from '@dagrejs/dagre';
 import {
@@ -44,7 +45,9 @@ import type {
   SeverityLevel,
   VulnerabilityFinding,
 } from '../core/types';
-import { getHighestSeverity, SEVERITY_META } from './uiHelpers';
+import { useT } from '../i18n';
+import { Badge, severityToBadgeTone } from './Badge';
+import { getHighestSeverity } from './uiHelpers';
 
 export type GraphFocusMode =
   | 'all'
@@ -57,8 +60,8 @@ type LayoutDirection = 'LR' | 'TB';
 type DepthFilter = 'all' | number;
 
 const ROOT_NODE_ID = '__lockprism_root__';
-const NODE_WIDTH = 224;
-const NODE_HEIGHT = 68;
+const NODE_WIDTH = 232;
+const NODE_HEIGHT = 72;
 const MAX_RENDERED_NODES = 120;
 
 export interface SupplyChainGraphProps {
@@ -111,56 +114,57 @@ function getStatusRailColor(data: PackageNodeData): string {
   if (data.highestSeverity) {
     switch (data.highestSeverity) {
       case 'CRITICAL':
-        return '#f43f5e';
+        return '#dc4c64';
       case 'HIGH':
-        return '#f97316';
+        return '#d96b27';
       case 'MEDIUM':
-        return '#eab308';
+        return '#d99b26';
       case 'LOW':
-        return '#38bdf8';
+        return '#64748b';
       default:
         break;
     }
   }
-  if (data.isDirect) return '#2dd4bf';
-  return 'rgba(255, 255, 255, 0.12)';
+  if (data.isDirect) return '#26b5a4';
+  return 'rgba(255, 255, 255, 0.14)';
 }
 
 export function RootGraphNode({ data }: NodeProps<RootFlowNode>) {
+  const { t } = useT();
   const sourcePos = data.direction === 'LR' ? Position.Right : Position.Bottom;
 
   return (
     <div
-      className={`relative flex h-[68px] w-[224px] flex-col justify-between overflow-hidden rounded-[6px] border bg-[#12151c] px-3 py-2 transition-opacity duration-200 ${
+      className={`relative flex h-[72px] w-[232px] flex-col justify-between overflow-hidden rounded-[6px] border bg-[#13161d] px-3 py-2.5 transition-opacity duration-200 ${
         data.isSpotlighted
-          ? 'border-white/25 bg-[#181c26]'
+          ? 'border-white/25 bg-[#191d26]'
           : 'border-white/[0.12]'
-      } ${data.isDimmed ? 'opacity-[0.24]' : 'opacity-100'}`}
+      } ${data.isDimmed ? 'opacity-25' : 'opacity-100'}`}
     >
       <span
         aria-hidden="true"
-        className="absolute bottom-0 left-0 top-0 w-[3px] bg-[#f4f5f7]"
+        className="absolute bottom-0 left-0 top-0 w-[3px] bg-[#f3f4f6]"
       />
       <Handle
         type="source"
         position={sourcePos}
-        className="!h-1.5 !w-1.5 !border-[#08090c] !bg-[#f4f5f7]"
+        className="!h-1.5 !w-1.5 !border-[#090a0d] !bg-[#f3f4f6]"
       />
 
       <div className="flex items-center justify-between gap-2 pl-1">
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#f4f5f7]">
-          ROOT
+        <span className="text-[11px] font-medium text-[#9ca3af]">
+          {t.common.root}
         </span>
-        <span className="font-mono text-[10px] tabular-nums text-[#6b7280]">
+        <span className="font-mono text-[10px] text-[#717887] tabular">
           D0 · {data.format}
         </span>
       </div>
 
       <div className="flex items-baseline justify-between gap-2 pl-1">
-        <span className="truncate font-display text-[12px] font-semibold tracking-[-0.01em] text-[#f4f5f7]">
+        <span className="truncate font-mono text-[12px] font-medium text-[#f3f4f6]">
           {data.label}
         </span>
-        <span className="shrink-0 font-mono text-[10px] tabular-nums text-[#9ca3af]">
+        <span className="shrink-0 font-mono text-[10px] text-[#9ca3af] tabular">
           v{data.version}
         </span>
       </div>
@@ -169,6 +173,7 @@ export function RootGraphNode({ data }: NodeProps<RootFlowNode>) {
 }
 
 export function PackageGraphNode({ data }: NodeProps<PackageFlowNode>) {
+  const { t } = useT();
   const targetPos = data.direction === 'LR' ? Position.Left : Position.Top;
   const sourcePos = data.direction === 'LR' ? Position.Right : Position.Bottom;
 
@@ -179,27 +184,25 @@ export function PackageGraphNode({ data }: NodeProps<PackageFlowNode>) {
       : 0;
 
   let containerBorder = 'border-white/[0.08] hover:border-white/[0.16]';
-  let containerBg = 'bg-[#12151c] hover:bg-[#181c26]';
+  let containerBg = 'bg-[#13161d] hover:bg-[#191d26]';
 
   if (data.isSelected) {
     containerBorder = 'border-white/35';
-    containerBg = 'bg-[#181c26]';
+    containerBg = 'bg-[#191d26]';
   } else if (data.isOnUpstreamPath) {
     containerBorder = data.isPathVulnerable
-      ? 'border-[#f43f5e]/55'
-      : 'border-[#2dd4bf]/50';
+      ? 'border-[#dc4c64]/55'
+      : 'border-[#26b5a4]/55';
     containerBg = 'bg-[#161a23]';
   } else if (data.isOnBlastRadius) {
-    containerBorder = 'border-[#f59e0b]/45';
+    containerBorder = 'border-[#d99b26]/50';
     containerBg = 'bg-[#161a23]';
   }
 
-  const sevMeta = data.highestSeverity ? SEVERITY_META[data.highestSeverity] : null;
-
   return (
     <div
-      className={`relative flex h-[68px] w-[224px] cursor-pointer flex-col justify-between overflow-hidden rounded-[6px] border px-3 py-2 transition-opacity duration-200 ${containerBorder} ${containerBg} ${
-        data.isDimmed ? 'opacity-[0.24]' : 'opacity-100'
+      className={`relative flex h-[72px] w-[232px] cursor-pointer flex-col justify-between overflow-hidden rounded-[6px] border px-3 py-2 transition-opacity duration-200 ${containerBorder} ${containerBg} ${
+        data.isDimmed ? 'opacity-25' : 'opacity-100'
       }`}
     >
       <span
@@ -211,36 +214,36 @@ export function PackageGraphNode({ data }: NodeProps<PackageFlowNode>) {
       <Handle
         type="target"
         position={targetPos}
-        className="!h-1.5 !w-1.5 !border-[#08090c] !bg-[#6b7280]"
+        className="!h-1.5 !w-1.5 !border-[#090a0d] !bg-[#717887]"
       />
       <Handle
         type="source"
         position={sourcePos}
-        className="!h-1.5 !w-1.5 !border-[#08090c] !bg-[#6b7280]"
+        className="!h-1.5 !w-1.5 !border-[#090a0d] !bg-[#717887]"
       />
 
-      {/* Row 1: Package name + monospace version tag */}
-      <div className="flex items-center justify-between gap-1.5 pl-1">
-        <span className="min-w-0 truncate font-display text-[12px] font-medium tracking-[-0.01em] text-[#f4f5f7]">
+      {/* Row 1: Package name + version */}
+      <div className="flex items-center justify-between gap-2 pl-1">
+        <span className="min-w-0 truncate font-mono text-[12px] font-medium text-[#f3f4f6]">
           {data.label}
         </span>
-        <span className="shrink-0 rounded bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#9ca3af]">
+        <span className="shrink-0 font-mono text-[10px] text-[#9ca3af] tabular">
           {data.version}
         </span>
       </div>
 
-      {/* Row 2: Micro-metrics row */}
+      {/* Row 2: Metrics + unified badges */}
       <div className="flex items-center justify-between gap-1.5 pl-1">
-        <div className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] tabular-nums text-[#6b7280]">
+        <div className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] text-[#717887] tabular">
           <span>D{data.depth >= 0 ? data.depth : '?'}</span>
           <span className="text-white/15">·</span>
           <span
             className="inline-flex items-center gap-1 text-[#9ca3af]"
-            title={`${data.fanIn} transitive dependents`}
+            title={t.graph.dependentsTooltip(data.fanIn)}
           >
             <span>↑{data.fanIn}</span>
             {data.fanIn > 0 && (
-              <span className="inline-block h-1 w-7 overflow-hidden rounded-full bg-white/[0.07]">
+              <span className="inline-block h-1 w-6 overflow-hidden rounded-full bg-white/[0.08]">
                 <span
                   className="block h-full rounded-full bg-[#9ca3af]/70"
                   style={{ width: `${fanInRatio}%` }}
@@ -252,25 +255,19 @@ export function PackageGraphNode({ data }: NodeProps<PackageFlowNode>) {
 
         <div className="flex shrink-0 items-center gap-1">
           {data.duplicateCount > 1 && (
-            <span
-              className="rounded border border-[#eab308]/25 bg-[#eab308]/10 px-1 py-0.2 font-mono text-[9px] font-medium tabular-nums text-[#fde047]"
-              title={`${data.duplicateCount} resolved versions in lockfile`}
+            <Badge
+              tone="warning"
+              title={t.graph.duplicateTooltip(data.duplicateCount)}
             >
-              DUP
-            </span>
+              {t.common.dup}
+            </Badge>
           )}
-          {data.isDev && (
-            <span className="rounded border border-white/[0.08] bg-white/[0.04] px-1 py-0.2 font-mono text-[9px] text-[#9ca3af]">
-              DEV
-            </span>
-          )}
-          {sevMeta && data.highestSeverity && data.highestSeverity !== 'NONE' && (
-            <span
-              className={`rounded border px-1 py-0.2 font-mono text-[9px] font-semibold tabular-nums ${sevMeta.pillClass}`}
-            >
-              {sevMeta.shortLabel}
+          {data.isDev && <Badge tone="neutral">{t.common.dev}</Badge>}
+          {data.highestSeverity && data.highestSeverity !== 'NONE' && (
+            <Badge tone={severityToBadgeTone(data.highestSeverity)} mono>
+              {t.severityShort[data.highestSeverity]}
               {data.vulnCount > 1 ? `·${data.vulnCount}` : ''}
-            </span>
+            </Badge>
           )}
         </div>
       </div>
@@ -292,8 +289,8 @@ function layoutWithDagre(
   g.setDefaultEdgeLabel(() => ({}));
   g.setGraph({
     rankdir: direction,
-    nodesep: 26,
-    ranksep: direction === 'LR' ? 84 : 66,
+    nodesep: 28,
+    ranksep: direction === 'LR' ? 88 : 68,
     marginx: 32,
     marginy: 72,
   });
@@ -331,6 +328,7 @@ function GraphCanvasInner({
   focusRequestNonce,
   onSelectNode,
 }: SupplyChainGraphProps) {
+  const { t } = useT();
   const { fitView, setCenter } = useReactFlow();
   const [focusMode, setFocusMode] = useState<GraphFocusMode>('all');
   const [direction, setDirection] = useState<LayoutDirection>('LR');
@@ -339,9 +337,8 @@ function GraphCanvasInner({
   const [nodeLimit, setNodeLimit] = useState(MAX_RENDERED_NODES);
   const [blastRadiusMode, setBlastRadiusMode] = useState(false);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
-  const [showMinimap, setShowMinimap] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
-  );
+  // Hidden by default for a clean canvas and to keep bottom-right clear for toasts
+  const [showMinimap, setShowMinimap] = useState(false);
 
   const lastHandledFocusNonceRef = useRef<number>(0);
 
@@ -349,11 +346,8 @@ function GraphCanvasInner({
     const map = new Map<string, VulnerabilityFinding[]>();
     for (const f of findings) {
       const list = map.get(f.packagePurl);
-      if (list) {
-        list.push(f);
-      } else {
-        map.set(f.packagePurl, [f]);
-      }
+      if (list) list.push(f);
+      else map.set(f.packagePurl, [f]);
     }
     return map;
   }, [findings]);
@@ -369,9 +363,7 @@ function GraphCanvasInner({
   const duplicateNodeIds = useMemo(() => {
     const set = new Set<string>();
     for (const dup of metrics.duplicatePackages) {
-      for (const id of dup.nodeIds) {
-        set.add(id);
-      }
+      for (const id of dup.nodeIds) set.add(id);
     }
     return set;
   }, [metrics.duplicatePackages]);
@@ -381,18 +373,14 @@ function GraphCanvasInner({
     let maxVal = 0;
     for (const cp of metrics.chokepoints) {
       map.set(cp.packageId, cp.transitiveDependents);
-      if (cp.transitiveDependents > maxVal) {
-        maxVal = cp.transitiveDependents;
-      }
+      if (cp.transitiveDependents > maxVal) maxVal = cp.transitiveDependents;
     }
     return { fanInByNodeId: map, maxFanIn: maxVal };
   }, [metrics.chokepoints]);
 
   const nodeById = useMemo(() => {
     const map = new Map<string, PackageNode>();
-    for (const n of graph.nodes) {
-      map.set(n.id, n);
-    }
+    for (const n of graph.nodes) map.set(n.id, n);
     return map;
   }, [graph.nodes]);
 
@@ -401,11 +389,8 @@ function GraphCanvasInner({
     for (const edge of graph.edges) {
       if (edge.from === edge.to) continue;
       const list = map.get(edge.to);
-      if (list) {
-        list.push(edge.from);
-      } else {
-        map.set(edge.to, [edge.from]);
-      }
+      if (list) list.push(edge.from);
+      else map.set(edge.to, [edge.from]);
     }
     return map;
   }, [graph.edges]);
@@ -449,9 +434,7 @@ function GraphCanvasInner({
       for (let i = 0; i < path.length; i++) {
         const curr = path[i]!;
         upNodes.add(curr);
-        if (findingsByPurl.has(curr)) {
-          pathVuln = true;
-        }
+        if (findingsByPurl.has(curr)) pathVuln = true;
         if (i > 0) {
           const prev = path[i - 1]!;
           upEdges.add(`${prev}->${curr}`);
@@ -508,9 +491,7 @@ function GraphCanvasInner({
     const addPathFor = (id: string) => {
       const path = metrics.attackPathsByNode[id];
       if (path && path.length > 0) {
-        for (const hop of path) {
-          candidates.add(hop);
-        }
+        for (const hop of path) candidates.add(hop);
       } else {
         candidates.add(id);
       }
@@ -518,13 +499,10 @@ function GraphCanvasInner({
 
     if (focusMode === 'vulnerable') {
       for (const purl of findingsByPurl.keys()) {
-        if (nodeById.has(purl)) {
-          addPathFor(purl);
-        }
+        if (nodeById.has(purl)) addPathFor(purl);
       }
     } else if (focusMode === 'chokepoints') {
-      const top = metrics.chokepoints.slice(0, 15);
-      for (const cp of top) {
+      for (const cp of metrics.chokepoints.slice(0, 15)) {
         addPathFor(cp.packageId);
       }
     } else if (focusMode === 'direct') {
@@ -533,20 +511,14 @@ function GraphCanvasInner({
       }
     } else if (focusMode === 'duplicates') {
       for (const id of duplicateNodeIds) {
-        if (nodeById.has(id)) {
-          addPathFor(id);
-        }
+        if (nodeById.has(id)) addPathFor(id);
       }
     } else {
-      for (const n of graph.nodes) {
-        candidates.add(n.id);
-      }
+      for (const n of graph.nodes) candidates.add(n.id);
     }
 
     if (blastRadiusMode && selectedNodeId && nodeById.has(selectedNodeId)) {
-      for (const id of downstreamNodeSet) {
-        candidates.add(id);
-      }
+      for (const id of downstreamNodeSet) candidates.add(id);
       for (const id of upstreamNodeSet) {
         if (id !== ROOT_NODE_ID) candidates.add(id);
       }
@@ -599,7 +571,11 @@ function GraphCanvasInner({
     });
 
     const capped = orderedIds.slice(0, nodeLimit);
-    if (selectedNodeId && nodeById.has(selectedNodeId) && !capped.includes(selectedNodeId)) {
+    if (
+      selectedNodeId &&
+      nodeById.has(selectedNodeId) &&
+      !capped.includes(selectedNodeId)
+    ) {
       capped.push(selectedNodeId);
     }
 
@@ -709,9 +685,9 @@ function GraphCanvasInner({
 
         let stroke = 'rgba(255, 255, 255, 0.14)';
         if (onUpstream) {
-          stroke = isPathVulnerable ? '#f43f5e' : '#2dd4bf';
+          stroke = isPathVulnerable ? '#dc4c64' : '#26b5a4';
         } else if (onDownstream) {
-          stroke = '#f59e0b';
+          stroke = '#d99b26';
         }
 
         rawEdges.push({
@@ -722,16 +698,16 @@ function GraphCanvasInner({
           className: isActiveEdge ? 'lp-edge-animated' : undefined,
           markerEnd: {
             type: MarkerType.ArrowClosed,
-            width: 13,
-            height: 13,
+            width: 12,
+            height: 12,
             color: stroke,
           },
           style: {
             stroke,
-            strokeWidth: isActiveEdge ? 2 : 1.15,
+            strokeWidth: isActiveEdge ? 1.8 : 1.1,
             strokeDasharray: isActiveEdge ? '6 4' : undefined,
             opacity: hasSpotlight && !isActiveEdge ? 0.18 : 1,
-            transition: 'opacity 200ms ease',
+            transition: 'opacity 180ms ease',
           },
         });
       }
@@ -748,15 +724,15 @@ function GraphCanvasInner({
       const isActiveEdge = onUpstream || onDownstream;
 
       let stroke = edge.isDev
-        ? 'rgba(255, 255, 255, 0.09)'
+        ? 'rgba(255, 255, 255, 0.08)'
         : 'rgba(255, 255, 255, 0.14)';
 
       if (onUpstream) {
-        stroke = isPathVulnerable ? '#f43f5e' : '#2dd4bf';
+        stroke = isPathVulnerable ? '#dc4c64' : '#26b5a4';
       } else if (onDownstream) {
-        stroke = '#f59e0b';
+        stroke = '#d99b26';
       } else if (!hasSpotlight && findingsByPurl.has(edge.to)) {
-        stroke = 'rgba(244, 63, 94, 0.35)';
+        stroke = 'rgba(220, 76, 100, 0.35)';
       }
 
       rawEdges.push({
@@ -767,20 +743,20 @@ function GraphCanvasInner({
         className: isActiveEdge ? 'lp-edge-animated' : undefined,
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          width: 13,
-          height: 13,
+          width: 12,
+          height: 12,
           color: stroke,
         },
         style: {
           stroke,
-          strokeWidth: isActiveEdge ? 2 : 1.15,
+          strokeWidth: isActiveEdge ? 1.8 : 1.1,
           strokeDasharray: isActiveEdge
             ? '6 4'
             : edge.isDev
               ? '3 3'
               : undefined,
           opacity: hasSpotlight && !isActiveEdge ? 0.18 : 1,
-          transition: 'opacity 200ms ease',
+          transition: 'opacity 180ms ease',
         },
       });
     }
@@ -814,8 +790,6 @@ function GraphCanvasInner({
   const layoutedNodesRef = useRef<LockPrismFlowNode[]>(layoutedNodes);
   layoutedNodesRef.current = layoutedNodes;
 
-  // Auto-fit when graph, layout direction, focus mode, or depth filter changes,
-  // unless an explicit focusRequestNonce fly-to is pending.
   useEffect(() => {
     if (layoutedNodes.length === 0) return;
     if (
@@ -826,7 +800,7 @@ function GraphCanvasInner({
       return;
     }
     const timer = window.setTimeout(() => {
-      void fitView({ padding: 0.18, duration: 240 });
+      void fitView({ padding: 0.18, duration: 220 });
     }, 35);
     return () => window.clearTimeout(timer);
   }, [
@@ -841,7 +815,6 @@ function GraphCanvasInner({
     selectedNodeId,
   ]);
 
-  // Smooth camera fly-to when focusRequestNonce changes for selectedNodeId
   useEffect(() => {
     if (!selectedNodeId) return;
     if (focusRequestNonce === lastHandledFocusNonceRef.current) return;
@@ -852,9 +825,9 @@ function GraphCanvasInner({
     lastHandledFocusNonceRef.current = focusRequestNonce;
     const timer = window.setTimeout(() => {
       void setCenter(
-        target.position.x + 112,
-        target.position.y + 34,
-        { zoom: 1.05, duration: 420 },
+        target.position.x + NODE_WIDTH / 2,
+        target.position.y + NODE_HEIGHT / 2,
+        { zoom: 1.05, duration: 360 },
       );
     }, 30);
 
@@ -902,9 +875,7 @@ function GraphCanvasInner({
   const depthOptions = useMemo(() => {
     const ceiling = Math.max(3, Math.min(8, metrics.maxDepth || 3));
     const opts: number[] = [];
-    for (let d = 1; d <= ceiling; d++) {
-      opts.push(d);
-    }
+    for (let d = 1; d <= ceiling; d++) opts.push(d);
     return opts;
   }, [metrics.maxDepth]);
 
@@ -914,78 +885,84 @@ function GraphCanvasInner({
   }, [downstreamNodeSet.size, fanInByNodeId, spotlightNodeId]);
 
   return (
-    <div className="relative h-full min-h-[460px] w-full flex-1 overflow-hidden bg-[#08090c] select-none">
-      {/* Floating Glassmorphic Micro-HUD Toolbar */}
+    <div className="relative h-full min-h-[460px] w-full flex-1 select-none overflow-hidden bg-[#090a0d]">
+      {/* Floating Toolbar */}
       <div className="pointer-events-none absolute left-3 right-3 top-3 z-20 flex flex-wrap items-start justify-between gap-2">
-        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#0d0f14]/85 px-2 py-1.5 shadow-xl shadow-black/40 backdrop-blur-md">
-          {/* Segmented Focus Pills */}
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1 rounded-[8px] border border-white/[0.08] bg-[#0e1015]/95 p-1 shadow-lg shadow-black/50 backdrop-blur-md">
           <div
             role="group"
-            aria-label="Graph focus mode"
-            className="flex flex-wrap items-center gap-1"
+            aria-label={t.graph.toolbarAria}
+            className="flex flex-wrap items-center gap-0.5"
           >
-            <HudPill
+            <ToolbarFilterButton
               active={focusMode === 'all'}
               onClick={() => setFocusMode('all')}
-              icon={<Layers className="h-3 w-3" />}
-              label="All"
+              icon={<Layers className="h-3.5 w-3.5" />}
+              label={t.graph.filterAll}
               count={graph.nodes.length}
             />
-            <HudPill
+            <ToolbarFilterButton
               active={focusMode === 'vulnerable'}
               onClick={() => setFocusMode('vulnerable')}
-              icon={<ShieldAlert className="h-3 w-3 text-[#f43f5e]" />}
-              label="Vuln Paths"
+              icon={
+                <ShieldAlert
+                  className={`h-3.5 w-3.5 ${
+                    vulnPackageCount > 0 ? 'text-[#dc4c64]' : ''
+                  }`}
+                />
+              }
+              label={t.graph.filterVulnerable}
               count={vulnPackageCount}
             />
-            <HudPill
+            <ToolbarFilterButton
               active={focusMode === 'chokepoints'}
               onClick={() => setFocusMode('chokepoints')}
-              icon={<Crosshair className="h-3 w-3 text-[#eab308]" />}
-              label="Chokepoints"
+              icon={<Crosshair className="h-3.5 w-3.5" />}
+              label={t.graph.filterChokepoints}
               count={Math.min(15, metrics.chokepoints.length)}
             />
-            <HudPill
+            <ToolbarFilterButton
               active={focusMode === 'direct'}
               onClick={() => setFocusMode('direct')}
-              icon={<GitFork className="h-3 w-3 text-[#2dd4bf]" />}
-              label="Direct"
+              icon={<GitFork className="h-3.5 w-3.5" />}
+              label={t.graph.filterDirect}
               count={directCount}
             />
-            <HudPill
+            <ToolbarFilterButton
               active={focusMode === 'duplicates'}
               onClick={() => setFocusMode('duplicates')}
-              icon={<CopyCheck className="h-3 w-3 text-[#f59e0b]" />}
-              label="Duplicates"
+              icon={<CopyCheck className="h-3.5 w-3.5" />}
+              label={t.graph.filterDuplicates}
               count={duplicateNodeIds.size}
             />
           </div>
 
-          <span className="hidden h-4 w-px bg-white/[0.08] sm:inline-block" />
+          <span className="mx-0.5 hidden h-4 w-px bg-white/[0.08] sm:inline-block" />
 
-          {/* Inline Search Filter */}
+          {/* Search */}
           <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2 h-3 w-3 text-[#6b7280]" />
+            <Search className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-[#717887]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter nodes..."
-              aria-label="Filter graph packages or PURL"
-              className={`w-36 rounded border border-white/[0.08] bg-[#08090c]/85 py-1.5 pl-6 font-mono text-[11px] text-[#f4f5f7] placeholder:text-[#6b7280] focus:border-[#2dd4bf]/60 focus:outline-none sm:w-44 sm:py-1 ${
+              placeholder={t.graph.searchPlaceholder}
+              aria-label={t.graph.searchAria}
+              data-focus-ring="inset"
+              className={`h-7 w-36 rounded-[6px] border border-white/[0.08] bg-[#090a0d] pl-7 font-mono text-xs text-[#f3f4f6] placeholder:font-sans placeholder:text-[#717887] focus:border-[#26b5a4] sm:w-44 ${
                 searchQuery.trim().length > 0 ? 'pr-12' : 'pr-2.5'
               }`}
             />
             {searchQuery.trim().length > 0 && (
-              <div className="absolute right-1 flex items-center gap-1">
-                <span className="rounded bg-[#2dd4bf]/15 px-1 py-0.2 font-mono text-[9px] font-medium tabular-nums text-[#2dd4bf]">
+              <div className="absolute right-1.5 flex items-center gap-1">
+                <span className="font-mono text-[10px] text-[#62d4c5] tabular">
                   {searchMatchCount}
                 </span>
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  aria-label="Clear graph search"
-                  className="rounded p-0.5 text-[#9ca3af] hover:bg-white/[0.08] hover:text-[#f4f5f7]"
+                  aria-label={t.graph.searchClearAria}
+                  className="rounded-[4px] p-0.5 text-[#9ca3af] hover:bg-white/[0.08] hover:text-[#f3f4f6]"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -993,29 +970,25 @@ function GraphCanvasInner({
             )}
           </div>
 
-          {/* Blast Radius Mode Toggle (when a node is selected) */}
+          {/* Impact Mode Toggle */}
           {selectedNodeId && (
             <>
-              <span className="hidden h-4 w-px bg-white/[0.08] sm:inline-block" />
+              <span className="mx-0.5 hidden h-4 w-px bg-white/[0.08] sm:inline-block" />
               <button
                 type="button"
                 onClick={() => setBlastRadiusMode((prev) => !prev)}
                 aria-pressed={blastRadiusMode}
-                title="Toggle downstream dependents blast radius illumination"
-                className={`inline-flex items-center gap-1.5 rounded border px-2 py-1.5 font-mono text-[11px] font-medium tabular-nums transition sm:py-1 ${
+                title={t.graph.blastRadiusTitle}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2 text-xs font-medium transition tabular ${
                   blastRadiusMode
-                    ? 'border-[#f59e0b]/45 bg-[#f59e0b]/15 text-[#fcd34d]'
-                    : 'border-white/[0.08] bg-[#08090c]/75 text-[#9ca3af] hover:border-white/[0.16] hover:text-[#f4f5f7]'
+                    ? 'border-[#d99b26]/40 bg-[#d99b26]/10 text-[#e8be6b]'
+                    : 'border-white/[0.08] bg-[#13161d] text-[#9ca3af] hover:border-white/[0.15] hover:text-[#f3f4f6]'
                 }`}
               >
-                <Flame
-                  className={`h-3 w-3 ${
-                    blastRadiusMode ? 'text-[#f59e0b]' : 'text-[#9ca3af]'
-                  }`}
-                />
-                <span>Blast Radius</span>
+                <Flame className="h-3.5 w-3.5" />
+                <span>{t.graph.blastRadius}</span>
                 {activeBlastCount > 0 && (
-                  <span className="rounded bg-black/30 px-1 font-mono text-[10px] tabular-nums">
+                  <span className="font-mono text-[10px] tabular">
                     {activeBlastCount}
                   </span>
                 )}
@@ -1023,34 +996,36 @@ function GraphCanvasInner({
             </>
           )}
 
-          <span className="hidden h-4 w-px bg-white/[0.08] sm:inline-block" />
+          <span className="mx-0.5 hidden h-4 w-px bg-white/[0.08] sm:inline-block" />
 
-          {/* Layout Controls: Orientation, Depth, Fit, Minimap */}
+          {/* Layout Controls */}
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => setDirection((d) => (d === 'LR' ? 'TB' : 'LR'))}
-              title={`Orientation: ${direction} (click to switch)`}
-              className="inline-flex items-center gap-1 rounded border border-white/[0.08] bg-[#08090c]/75 px-2 py-1.5 font-mono text-[11px] text-[#f4f5f7] transition hover:border-white/[0.16] hover:bg-[#181c26] sm:py-1"
+              title={t.graph.orientationTitle(direction)}
+              aria-label={t.graph.orientationTitle(direction)}
+              className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-white/[0.08] bg-[#13161d] px-2 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.15] hover:bg-[#191d26] hover:text-[#f3f4f6]"
             >
               {direction === 'LR' ? (
-                <ArrowLeftRight className="h-3 w-3 text-[#2dd4bf]" />
+                <ArrowLeftRight className="h-3.5 w-3.5 text-[#9ca3af]" />
               ) : (
-                <ArrowDownUp className="h-3 w-3 text-[#2dd4bf]" />
+                <ArrowDownUp className="h-3.5 w-3.5 text-[#9ca3af]" />
               )}
-              <span>{direction}</span>
+              <span className="font-mono text-[11px]">{direction}</span>
             </button>
 
             <select
-              aria-label="Filter maximum dependency depth"
+              aria-label={t.graph.depthAria}
+              data-focus-ring="inset"
               value={depthFilter === 'all' ? 'all' : String(depthFilter)}
               onChange={(e) => {
                 const val = e.target.value;
                 setDepthFilter(val === 'all' ? 'all' : Number(val));
               }}
-              className="rounded border border-white/[0.08] bg-[#08090c]/85 px-1.5 py-1.5 font-mono text-[11px] tabular-nums text-[#f4f5f7] focus:border-[#2dd4bf]/60 focus:outline-none sm:py-1"
+              className="h-7 rounded-[6px] border border-white/[0.08] bg-[#13161d] px-2 text-xs text-[#d1d5db] focus:border-[#26b5a4] tabular"
             >
-              <option value="all">All depths</option>
+              <option value="all">{t.graph.allDepths}</option>
               {depthOptions.map((d) => (
                 <option key={d} value={String(d)}>
                   ≤ D{d}
@@ -1060,70 +1035,73 @@ function GraphCanvasInner({
 
             <button
               type="button"
-              onClick={() => void fitView({ padding: 0.18, duration: 260 })}
-              title="Fit graph to viewport"
-              className="inline-flex items-center gap-1 rounded border border-white/[0.08] bg-[#08090c]/75 px-2 py-1.5 font-mono text-[11px] text-[#9ca3af] transition hover:border-white/[0.16] hover:bg-[#181c26] hover:text-[#f4f5f7] sm:py-1"
+              onClick={() => void fitView({ padding: 0.18, duration: 240 })}
+              title={t.graph.fitTitle}
+              aria-label={t.graph.fitTitle}
+              className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-white/[0.08] bg-[#13161d] px-2 text-xs font-medium text-[#9ca3af] transition hover:border-white/[0.15] hover:bg-[#191d26] hover:text-[#f3f4f6]"
             >
-              <Maximize2 className="h-3 w-3" />
-              <span className="hidden sm:inline">Fit</span>
+              <Maximize2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t.graph.fitLabel}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowMinimap((m) => !m)}
               aria-pressed={showMinimap}
-              title="Toggle minimap"
-              className={`inline-flex items-center gap-1 rounded border px-2 py-1.5 font-mono text-[11px] transition sm:py-1 ${
+              title={t.graph.mapTitle}
+              aria-label={t.graph.mapTitle}
+              className={`inline-flex h-7 items-center gap-1 rounded-[6px] border px-2 text-xs font-medium transition ${
                 showMinimap
-                  ? 'border-[#2dd4bf]/40 bg-[#2dd4bf]/10 text-[#2dd4bf]'
-                  : 'border-white/[0.08] bg-[#08090c]/75 text-[#9ca3af] hover:border-white/[0.16] hover:text-[#f4f5f7]'
+                  ? 'border-[#26b5a4]/35 bg-[#26b5a4]/10 text-[#62d4c5]'
+                  : 'border-white/[0.08] bg-[#13161d] text-[#9ca3af] hover:border-white/[0.15] hover:text-[#f3f4f6]'
               }`}
             >
-              <MapIcon className="h-3 w-3" />
-              <span className="hidden md:inline">Map</span>
+              <MapIcon className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">{t.graph.mapLabel}</span>
             </button>
           </div>
         </div>
 
-        {/* Node Cap Pill (when truncated) */}
         {truncatedCount > 0 && (
-          <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-[#eab308]/30 bg-[#0d0f14]/90 px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-[#fde047] backdrop-blur-md">
+          <div className="pointer-events-auto flex h-9 items-center gap-2 rounded-[8px] border border-[#d99b26]/30 bg-[#0e1015]/95 px-2.5 text-xs text-[#e8be6b] backdrop-blur-md tabular">
             <span>
-              {visibleNodeIds.size}/{totalCandidateCount} pkgs
+              {t.graph.truncatedCount(visibleNodeIds.size, totalCandidateCount)}
             </span>
             <button
               type="button"
               onClick={() => setNodeLimit((n) => n + 100)}
-              className="rounded border border-[#eab308]/35 bg-[#eab308]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#fef08a] hover:bg-[#eab308]/25"
+              className="inline-flex h-6 items-center rounded-[4px] border border-[#d99b26]/35 bg-[#d99b26]/10 px-1.5 font-mono text-[10px] font-medium text-[#e8be6b] hover:bg-[#d99b26]/20"
             >
-              +100
+              {t.graph.loadMore}
             </button>
           </div>
         )}
       </div>
 
-      {/* Empty Filter / Empty Graph State */}
+      {/* Empty State or Canvas */}
       {layoutedNodes.length === 0 ? (
         <div className="flex h-full min-h-[460px] flex-col items-center justify-center gap-3 px-6 text-center">
-          <AlertOctagon className="h-7 w-7 text-[#6b7280]" />
+          <AlertOctagon className="h-6 w-6 text-[#717887]" />
           {focusMode === 'vulnerable' && findings.length === 0 ? (
             <>
-              <p className="font-display text-sm font-medium text-[#f4f5f7]">
-                No vulnerability findings loaded
+              <p className="text-sm font-medium text-[#f3f4f6]">
+                {t.graph.emptyNoFindingsTitle}
               </p>
-              <p className="max-w-sm text-xs text-[#9ca3af]">
-                Run <span className="font-mono text-[#f4f5f7]">OSV Scan</span>{' '}
-                from the top command bar to map CVE &amp; GHSA attack paths, or
-                switch back to all packages.
+              <p className="max-w-sm text-xs leading-relaxed text-[#9ca3af]">
+                {t.graph.emptyNoFindingsBodyBefore}
+                <span className="font-medium text-[#f3f4f6]">
+                  {t.header.osvScanLabel}
+                </span>
+                {t.graph.emptyNoFindingsBodyAfter}
               </p>
             </>
           ) : (
             <>
-              <p className="font-display text-sm font-medium text-[#f4f5f7]">
-                No packages match the active graph filter
+              <p className="text-sm font-medium text-[#f3f4f6]">
+                {t.graph.emptyFilteredTitle}
               </p>
               <p className="text-xs text-[#9ca3af]">
-                Clear the search query or reset depth &amp; focus filters.
+                {t.graph.emptyFilteredBody}
               </p>
             </>
           )}
@@ -1135,9 +1113,9 @@ function GraphCanvasInner({
                 setDepthFilter('all');
                 setFocusMode('all');
               }}
-              className="rounded-md bg-[#f4f5f7] px-3 py-1.5 text-xs font-medium text-[#08090c] transition hover:bg-white"
+              className="h-8 rounded-[6px] bg-[#f3f4f6] px-3 text-xs font-medium text-[#090a0d] transition hover:bg-white"
             >
-              Show All Packages
+              {t.graph.showAllButton}
             </button>
             {metrics.chokepoints.length > 0 && (
               <button
@@ -1147,9 +1125,9 @@ function GraphCanvasInner({
                   setDepthFilter('all');
                   setFocusMode('chokepoints');
                 }}
-                className="rounded-md border border-white/[0.12] bg-[#12151c] px-3 py-1.5 text-xs font-medium text-[#f4f5f7] transition hover:bg-[#181c26]"
+                className="h-8 rounded-[6px] border border-white/[0.12] bg-[#13161d] px-3 text-xs font-medium text-[#f3f4f6] transition hover:bg-[#191d26]"
               >
-                Top Chokepoints
+                {t.graph.showHighImpactButton}
               </button>
             )}
           </div>
@@ -1170,80 +1148,89 @@ function GraphCanvasInner({
         >
           <Background
             variant={BackgroundVariant.Dots}
-            gap={22}
+            gap={24}
             size={1}
-            color="rgba(255, 255, 255, 0.06)"
+            color="rgba(255, 255, 255, 0.05)"
           />
           <Controls showInteractive={false} position="bottom-left" />
           {showMinimap && (
             <MiniMap
               position="bottom-right"
+              ariaLabel={t.graph.minimapAria}
               pannable
               zoomable
-              nodeStrokeWidth={2}
-              nodeStrokeColor="rgba(255, 255, 255, 0.16)"
+              bgColor="#0e1015"
+              maskColor="rgba(6, 7, 10, 0.76)"
+              maskStrokeColor="rgba(38, 181, 164, 0.45)"
+              maskStrokeWidth={1}
+              nodeBorderRadius={2}
+              nodeStrokeWidth={1}
+              nodeStrokeColor="rgba(255, 255, 255, 0.14)"
+              style={{ width: 176, height: 112, marginBottom: 22 }}
               nodeColor={(node) => {
                 const data = node.data as
                   | RootNodeData
                   | PackageNodeData
                   | undefined;
-                if (!data) return '#4b5563';
+                if (!data) return '#2d3340';
                 if (data.kind === 'root') {
-                  return data.isSpotlighted ? '#2dd4bf' : '#f4f5f7';
+                  return data.isSpotlighted ? '#26b5a4' : '#e5e7eb';
                 }
                 if (data.isSelected || data.isOnUpstreamPath) {
                   return data.highestSeverity && data.highestSeverity !== 'NONE'
-                    ? '#f43f5e'
-                    : '#2dd4bf';
+                    ? '#dc4c64'
+                    : '#26b5a4';
                 }
-                if (data.isOnBlastRadius) return '#f59e0b';
+                if (data.isOnBlastRadius) return '#d99b26';
                 if (data.highestSeverity && data.highestSeverity !== 'NONE') {
-                  return '#f43f5e';
+                  return '#dc4c64';
                 }
-                return '#4b5563';
+                if (data.isDirect) return '#245954';
+                return '#2d3340';
               }}
-              maskColor="rgba(8, 9, 12, 0.72)"
             />
           )}
         </ReactFlow>
       )}
 
-      {/* Bottom-Left Floating Minimal Legend & Canvas Stats */}
+      {/* Bottom-Left Compact Legend aligned with Controls */}
       {layoutedNodes.length > 0 && (
-        <div className="pointer-events-auto absolute bottom-3 left-13 z-10 flex max-w-[calc(100%-4rem)] flex-wrap items-center gap-2 rounded-lg border border-white/[0.08] bg-[#0d0f14]/85 px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-[#9ca3af] shadow-lg backdrop-blur-md">
-          <span className="text-[#f4f5f7]">
-            {visibleNodeIds.size} nodes · {flowEdges.length} edges
+        <div className="pointer-events-auto absolute bottom-[15px] left-[54px] z-10 flex min-h-7 max-w-[calc(100%-4.5rem)] flex-wrap items-center gap-2.5 rounded-[6px] border border-white/[0.08] bg-[#0e1015]/95 px-2.5 py-1 text-[11px] text-[#9ca3af] shadow-md shadow-black/40 backdrop-blur-md tabular">
+          <span className="text-[#d1d5db]">
+            {t.graph.stats(visibleNodeIds.size, flowEdges.length)}
           </span>
 
-          <span className="hidden items-center gap-2 border-l border-white/[0.08] pl-2 text-[10px] sm:inline-flex">
-            <span className="inline-flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#2dd4bf]" />
-              Direct / Path
+          <span className="hidden items-center gap-2.5 border-l border-white/[0.08] pl-2.5 sm:inline-flex">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#26b5a4]" />
+              {t.graph.legendDirect}
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#f43f5e]" />
-              Vuln
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#dc4c64]" />
+              {t.graph.legendVuln}
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#f59e0b]" />
-              Blast
-            </span>
+            {blastRadiusMode && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#d99b26]" />
+                {t.graph.legendImpact}
+              </span>
+            )}
           </span>
 
           {spotlightNodeId && (
-            <span className="inline-flex items-center gap-1.5 border-l border-white/[0.08] pl-2 text-[10px]">
+            <span className="inline-flex items-center gap-1.5 border-l border-white/[0.08] pl-2.5">
               <span
                 className={
-                  isPathVulnerable ? 'text-[#fda4af]' : 'text-[#2dd4bf]'
+                  isPathVulnerable ? 'text-[#f18f9f]' : 'text-[#62d4c5]'
                 }
               >
                 {upstreamHopCount > 0
-                  ? `${upstreamHopCount}-hop path`
-                  : 'Unreachable'}
+                  ? t.graph.hopPath(upstreamHopCount)
+                  : t.common.unreachable}
               </span>
               {blastRadiusMode && activeBlastCount > 0 && (
-                <span className="text-[#fcd34d]">
-                  · ↑{activeBlastCount} blast
+                <span className="text-[#e8be6b]">
+                  · {t.graph.impactCount(activeBlastCount)}
                 </span>
               )}
             </span>
@@ -1253,10 +1240,10 @@ function GraphCanvasInner({
             <button
               type="button"
               onClick={() => onSelectNode(null)}
-              className="inline-flex items-center gap-1 rounded border border-white/[0.12] bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-[#f4f5f7] transition hover:bg-white/[0.12]"
+              className="inline-flex h-5 items-center gap-1 rounded-[4px] border border-white/[0.1] bg-white/[0.04] px-1.5 text-[10px] font-medium text-[#d1d5db] transition hover:bg-white/[0.1] hover:text-[#f3f4f6]"
             >
               <X className="h-2.5 w-2.5" />
-              <span>Clear Spotlight</span>
+              <span>{t.graph.clearSelection}</span>
             </button>
           )}
         </div>
@@ -1265,7 +1252,7 @@ function GraphCanvasInner({
   );
 }
 
-function HudPill({
+function ToolbarFilterButton({
   active,
   onClick,
   icon,
@@ -1274,7 +1261,7 @@ function HudPill({
 }: {
   active: boolean;
   onClick: () => void;
-  icon: React.ReactNode;
+  icon: ReactNode;
   label: string;
   count: number;
 }) {
@@ -1283,15 +1270,21 @@ function HudPill({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`inline-flex items-center gap-1.5 rounded border px-2 py-1.5 text-[11px] font-medium transition sm:py-1 ${
+      className={`inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2 text-xs font-medium transition ${
         active
-          ? 'border-white/25 bg-[#181c26] text-[#f4f5f7]'
-          : 'border-transparent bg-transparent text-[#9ca3af] hover:border-white/[0.08] hover:bg-white/[0.04] hover:text-[#f4f5f7]'
+          ? 'bg-[#191d26] text-[#f3f4f6]'
+          : 'text-[#9ca3af] hover:bg-white/[0.04] hover:text-[#f3f4f6]'
       }`}
     >
-      {icon}
+      <span className={active ? 'text-[#d1d5db]' : 'text-[#717887]'}>
+        {icon}
+      </span>
       <span>{label}</span>
-      <span className="rounded bg-black/35 px-1 py-0.2 font-mono text-[10px] tabular-nums text-[#9ca3af]">
+      <span
+        className={`font-mono text-[10px] tabular ${
+          active ? 'text-[#d1d5db]' : 'text-[#717887]'
+        }`}
+      >
         {count}
       </span>
     </button>
