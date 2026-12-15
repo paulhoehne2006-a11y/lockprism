@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
+  ChevronDown,
+  ChevronRight,
   ExternalLink,
   FolderGit2,
+  Github,
   KeyRound,
   Loader2,
   Lock,
@@ -75,6 +78,11 @@ export interface GitHubConnectDialogProps {
   onDisconnect: () => void;
   onConnected?: (user: GitHubUser) => void;
   onOpenRepoPicker?: () => void;
+  isOAuthEnabled?: boolean;
+  isExchangingOAuth?: boolean;
+  onStartOAuthSignIn?: () => void;
+  initialShowToken?: boolean;
+  appInstallUrl?: string | null;
 }
 
 export function GitHubConnectDialog({
@@ -88,10 +96,21 @@ export function GitHubConnectDialog({
   onDisconnect,
   onConnected,
   onOpenRepoPicker,
+  isOAuthEnabled = false,
+  isExchangingOAuth = false,
+  onStartOAuthSignIn,
+  initialShowToken = false,
+  appInstallUrl = null,
 }: GitHubConnectDialogProps) {
   const { t, locale } = useT();
   const [tokenInput, setTokenInput] = useState('');
+  const [showTokenForm, setShowTokenForm] = useState<boolean>(
+    () => !isOAuthEnabled || initialShowToken || Boolean(authError),
+  );
+  const wasOpenRef = useRef(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const oauthAvailable = Boolean(isOAuthEnabled && onStartOAuthSignIn);
 
   const handleClose = useCallback(() => {
     setTokenInput('');
@@ -100,18 +119,29 @@ export function GitHubConnectDialog({
   }, [onClearAuthError, onClose]);
 
   useEffect(() => {
+    const justOpened = isOpen && !wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+
     if (!isOpen) {
       setTokenInput('');
       return;
     }
-    if (!user) {
-      const raf = window.requestAnimationFrame(() => {
-        inputRef.current?.focus();
-      });
-      return () => window.cancelAnimationFrame(raf);
+    if (justOpened) {
+      setShowTokenForm(!oauthAvailable || initialShowToken || Boolean(authError));
+    } else if (!oauthAvailable || authError) {
+      setShowTokenForm(true);
     }
-    return undefined;
-  }, [isOpen, user]);
+  }, [authError, initialShowToken, isOpen, oauthAvailable]);
+
+  useEffect(() => {
+    if (!isOpen || user || (oauthAvailable && !showTokenForm)) {
+      return undefined;
+    }
+    const raf = window.requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isOpen, oauthAvailable, showTokenForm, user]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -201,6 +231,18 @@ export function GitHubConnectDialog({
                 <span>{t.github.storageNote}</span>
               </p>
 
+              {appInstallUrl && (
+                <a
+                  href={appInstallUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#0e1015] px-3 text-xs font-medium text-[#62d4c5] transition hover:border-[#26b5a4]/40 hover:bg-[#191d26]"
+                >
+                  <span>{t.github.manageAccessLink}</span>
+                  <ExternalLink className="h-3 w-3 shrink-0" />
+                </a>
+              )}
+
               <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
                 <button
                   type="button"
@@ -227,93 +269,150 @@ export function GitHubConnectDialog({
             </>
           ) : (
             <>
-              <form onSubmit={(event) => void handleSubmit(event)} className="space-y-3">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="github-pat-input"
-                    className="block text-xs font-medium text-[#d1d5db]"
-                  >
-                    {t.github.tokenLabel}
-                  </label>
-                  <input
-                    ref={inputRef}
-                    id="github-pat-input"
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={tokenInput}
-                    onChange={(event) => {
-                      setTokenInput(event.target.value);
-                      if (authError) onClearAuthError();
-                    }}
-                    placeholder={t.github.tokenPlaceholder}
-                    aria-label={t.github.tokenAria}
-                    data-focus-ring="inset"
-                    disabled={isConnecting}
-                    className="h-9 w-full rounded-[6px] border border-white/[0.1] bg-[#0e1015] px-3 font-mono text-xs text-[#f3f4f6] placeholder:text-[#717887] transition hover:border-white/[0.16] focus:border-[#26b5a4] disabled:opacity-50"
-                  />
-                </div>
-
-                {authError && (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2 rounded-[8px] border border-[#dc4c64]/30 bg-[#181014] px-3 py-2.5 text-xs text-[#f18f9f]"
-                  >
-                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#dc4c64]" />
-                    <span className="min-w-0 flex-1 break-words leading-relaxed">
-                      {formatGitHubError(authError, t, locale)}
-                    </span>
-                  </div>
-                )}
-
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+              {oauthAvailable && (
+                <div className="space-y-3">
                   <button
                     type="button"
-                    onClick={handleClose}
-                    disabled={isConnecting}
-                    className="inline-flex h-9 items-center justify-center rounded-[6px] border border-white/[0.1] bg-[#191d26] px-3.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.18] hover:text-[#f3f4f6] disabled:opacity-50"
+                    disabled={isExchangingOAuth || isConnecting}
+                    onClick={onStartOAuthSignIn}
+                    className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-[6px] bg-[#f3f4f6] px-4 text-xs font-semibold text-[#090a0d] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-55"
                   >
-                    {t.common.cancel}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isConnecting || tokenInput.trim().length === 0}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[6px] bg-[#f3f4f6] px-4 text-xs font-semibold text-[#090a0d] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    {isConnecting ? (
+                    {isExchangingOAuth ? (
                       <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>{t.github.connectingButton}</span>
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                        <span>{t.github.signingInWithGitHub}</span>
                       </>
                     ) : (
-                      <span>{t.github.connectButton}</span>
+                      <>
+                        <Github className="h-4 w-4 shrink-0" />
+                        <span>{t.github.signInWithGitHub}</span>
+                      </>
                     )}
                   </button>
+                  <p className="text-xs leading-relaxed text-[#9ca3af]">
+                    {t.github.signInDescription}
+                  </p>
+                  <p className="flex items-start gap-2 text-[11px] leading-relaxed text-[#717887]">
+                    <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#26b5a4]" />
+                    <span>{t.github.storageNote}</span>
+                  </p>
+
+                  <div className="border-t border-white/[0.08] pt-3">
+                    <button
+                      type="button"
+                      aria-expanded={showTokenForm}
+                      aria-controls="github-pat-section"
+                      onClick={() => setShowTokenForm((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 rounded-[4px] text-xs font-medium text-[#9ca3af] transition hover:text-[#f3f4f6]"
+                    >
+                      {showTokenForm ? (
+                        <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span>{t.github.advancedUseToken}</span>
+                    </button>
+                  </div>
                 </div>
-              </form>
+              )}
 
-              <div className="space-y-2.5 rounded-[8px] border border-white/[0.08] bg-[#0e1015] p-3.5">
-                <p className="text-xs font-medium text-[#f3f4f6]">
-                  {t.github.permissionsTitle}
-                </p>
-                <p className="text-xs leading-relaxed text-[#9ca3af]">
-                  {t.github.permissionsBody}
-                </p>
-                <a
-                  href={GITHUB_NEW_PAT_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#13161d] px-3 text-xs font-medium text-[#62d4c5] transition hover:border-[#26b5a4]/40 hover:bg-[#191d26]"
-                >
-                  <span>{t.github.createTokenLink}</span>
-                  <ExternalLink className="h-3 w-3 shrink-0" />
-                </a>
-              </div>
+              {(!oauthAvailable || showTokenForm) && (
+                <div id="github-pat-section" className="space-y-3.5">
+                  <form onSubmit={(event) => void handleSubmit(event)} className="space-y-3">
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="github-pat-input"
+                        className="block text-xs font-medium text-[#d1d5db]"
+                      >
+                        {t.github.tokenLabel}
+                      </label>
+                      <input
+                        ref={inputRef}
+                        id="github-pat-input"
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={tokenInput}
+                        onChange={(event) => {
+                          setTokenInput(event.target.value);
+                          if (authError) onClearAuthError();
+                        }}
+                        placeholder={t.github.tokenPlaceholder}
+                        aria-label={t.github.tokenAria}
+                        data-focus-ring="inset"
+                        disabled={isConnecting || isExchangingOAuth}
+                        className="h-9 w-full rounded-[6px] border border-white/[0.1] bg-[#0e1015] px-3 font-mono text-xs text-[#f3f4f6] placeholder:text-[#717887] transition hover:border-white/[0.16] focus:border-[#26b5a4] disabled:opacity-50"
+                      />
+                    </div>
 
-              <p className="flex items-start gap-2 text-[11px] leading-relaxed text-[#717887]">
-                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#26b5a4]" />
-                <span>{t.github.storageNote}</span>
-              </p>
+                    {authError && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2 rounded-[8px] border border-[#dc4c64]/30 bg-[#181014] px-3 py-2.5 text-xs text-[#f18f9f]"
+                      >
+                        <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#dc4c64]" />
+                        <span className="min-w-0 flex-1 break-words leading-relaxed">
+                          {formatGitHubError(authError, t, locale)}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+                      <button
+                        type="button"
+                        onClick={handleClose}
+                        disabled={isConnecting}
+                        className="inline-flex h-9 items-center justify-center rounded-[6px] border border-white/[0.1] bg-[#191d26] px-3.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.18] hover:text-[#f3f4f6] disabled:opacity-50"
+                      >
+                        {t.common.cancel}
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isConnecting || isExchangingOAuth || tokenInput.trim().length === 0}
+                        className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-[6px] px-4 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                          oauthAvailable
+                            ? 'border border-white/[0.12] bg-[#191d26] text-[#f3f4f6] hover:border-white/[0.22] hover:bg-[#222733]'
+                            : 'bg-[#f3f4f6] text-[#090a0d] hover:bg-white'
+                        }`}
+                      >
+                        {isConnecting ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>{t.github.connectingButton}</span>
+                          </>
+                        ) : (
+                          <span>{t.github.connectButton}</span>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="space-y-2.5 rounded-[8px] border border-white/[0.08] bg-[#0e1015] p-3.5">
+                    <p className="text-xs font-medium text-[#f3f4f6]">
+                      {t.github.permissionsTitle}
+                    </p>
+                    <p className="text-xs leading-relaxed text-[#9ca3af]">
+                      {t.github.permissionsBody}
+                    </p>
+                    <a
+                      href={GITHUB_NEW_PAT_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#13161d] px-3 text-xs font-medium text-[#62d4c5] transition hover:border-[#26b5a4]/40 hover:bg-[#191d26]"
+                    >
+                      <span>{t.github.createTokenLink}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0" />
+                    </a>
+                  </div>
+
+                  {!oauthAvailable && (
+                    <p className="flex items-start gap-2 text-[11px] leading-relaxed text-[#717887]">
+                      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#26b5a4]" />
+                      <span>{t.github.storageNote}</span>
+                    </p>
+                  )}
+                </div>
+              )}
             </>
           )}
         </div>

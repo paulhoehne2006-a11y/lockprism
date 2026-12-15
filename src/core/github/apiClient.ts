@@ -436,6 +436,10 @@ async function readTextBody(
   }
 }
 
+export function isGitHubAppUserToken(token: string): boolean {
+  return token.trim().startsWith('ghu_');
+}
+
 /**
  * Creates a read-only GitHub REST API client that sends the caller's token
  * strictly to `https://api.github.com` as an `Authorization: Bearer` header.
@@ -573,6 +577,76 @@ export function createGitHubClient(opts: GitHubClientOptions): GitHubClient {
         listOpts?.maxPages === undefined || !Number.isFinite(listOpts.maxPages)
           ? DEFAULT_MAX_PAGES
           : Math.max(1, Math.floor(listOpts.maxPages));
+
+      if (isGitHubAppUserToken(token)) {
+        const installationIds: number[] = [];
+        const seenInstallations = new Set<number>();
+        let nextInstUrl: string | null = `${GITHUB_API_ORIGIN}/user/installations?per_page=${REPOS_PER_PAGE}`;
+
+        for (let page = 0; page < maxPages && nextInstUrl !== null; page++) {
+          const response = await request(nextInstUrl);
+          const data = await readJsonBody(response, signal, secrets);
+          if (
+            typeof data !== 'object' ||
+            data === null ||
+            !Array.isArray((data as { installations?: unknown }).installations)
+          ) {
+            throw makeApiError(
+              'GitHub API returned an unexpected installations list.',
+              response.status,
+              'other',
+              secrets,
+            );
+          }
+          for (const entry of (data as { installations: unknown[] }).installations) {
+            if (typeof entry !== 'object' || entry === null) continue;
+            const id = (entry as { id?: unknown }).id;
+            if (typeof id === 'number' && Number.isInteger(id) && id > 0 && !seenInstallations.has(id)) {
+              seenInstallations.add(id);
+              installationIds.push(id);
+            }
+          }
+          if (page + 1 >= maxPages) break;
+          nextInstUrl = parseNextLinkUrl(response.headers.get('link'));
+        }
+
+        const repos: GitHubRepoSummary[] = [];
+        const seenRepos = new Set<string>();
+
+        for (const installationId of installationIds) {
+          let nextRepoUrl: string | null = `${GITHUB_API_ORIGIN}/user/installations/${installationId}/repositories?per_page=${REPOS_PER_PAGE}`;
+          for (let page = 0; page < maxPages && nextRepoUrl !== null; page++) {
+            const response = await request(nextRepoUrl);
+            const data = await readJsonBody(response, signal, secrets);
+            if (
+              typeof data !== 'object' ||
+              data === null ||
+              !Array.isArray((data as { repositories?: unknown }).repositories)
+            ) {
+              throw makeApiError(
+                'GitHub API returned an unexpected installation repository list.',
+                response.status,
+                'other',
+                secrets,
+              );
+            }
+            for (const item of (data as { repositories: unknown[] }).repositories) {
+              const mapped = mapRepoSummary(item);
+              if (!mapped) continue;
+              const key = mapped.fullName.toLowerCase();
+              if (!seenRepos.has(key)) {
+                seenRepos.add(key);
+                repos.push(mapped);
+              }
+            }
+            if (page + 1 >= maxPages) break;
+            nextRepoUrl = parseNextLinkUrl(response.headers.get('link'));
+          }
+        }
+
+        repos.sort((a, b) => (a.pushedAt < b.pushedAt ? 1 : a.pushedAt > b.pushedAt ? -1 : 0));
+        return repos;
+      }
 
       const repos: GitHubRepoSummary[] = [];
       let nextUrl: string | null =

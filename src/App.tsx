@@ -17,7 +17,7 @@ import type {
   OsvScanResult,
 } from './core/types';
 import { fetchPublicGitHubLockfile } from './core/parsers/githubRawLoader';
-import type { GitHubUser } from './core/github';
+import { buildGitHubAppInstallUrl, type GitHubUser } from './core/github';
 import { scanOsvVulnerabilities } from './core/security/osvClient';
 import {
   applyDepsDevEnrichment,
@@ -51,7 +51,11 @@ import {
 } from './components/CommandPalette';
 import { ToastStack, type ToastItem } from './components/ToastStack';
 import { ShortcutsModal } from './components/ShortcutsModal';
-import { useGitHubSession } from './components/useGitHubSession';
+import {
+  getGitHubAppConfig,
+  useGitHubSession,
+  type OAuthCallbackResult,
+} from './components/useGitHubSession';
 import { GitHubConnectDialog } from './components/GitHubConnectDialog';
 import { GitHubRepoPicker } from './components/GitHubRepoPicker';
 import {
@@ -123,6 +127,7 @@ export default function App() {
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isGitHubConnectOpen, setIsGitHubConnectOpen] = useState(false);
+  const [openConnectWithToken, setOpenConnectWithToken] = useState(false);
   const [isGitHubPickerOpen, setIsGitHubPickerOpen] = useState(false);
   const openPickerAfterConnectRef = useRef(false);
   const [isWindowDragging, setIsWindowDragging] = useState(false);
@@ -209,16 +214,72 @@ export default function App() {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
+  const githubAppConfig = useMemo(() => getGitHubAppConfig(), []);
+
   const trackedFetch = useMemo(
     () =>
-      createTrackedFetch((entry) => {
-        setNetworkEntries((prev) => [entry, ...prev].slice(0, 100));
-      }),
-    [],
+      createTrackedFetch(
+        (entry) => {
+          setNetworkEntries((prev) => [entry, ...prev].slice(0, 100));
+        },
+        undefined,
+        githubAppConfig
+          ? { authWorkerOrigin: githubAppConfig.workerOrigin }
+          : undefined,
+      ),
+    [githubAppConfig],
   );
 
-  const github = useGitHubSession(trackedFetch);
-  const { disconnect: disconnectGitHub } = github;
+  const handleGitHubOAuthResult = useCallback(
+    (result: OAuthCallbackResult) => {
+      if (result.ok) {
+        pushToast(
+          t.app.toasts.githubConnectedTitle(result.user.login),
+          undefined,
+          'success',
+        );
+        openPickerAfterConnectRef.current = false;
+        setOpenConnectWithToken(false);
+        setIsGitHubConnectOpen(false);
+        setIsGitHubPickerOpen(true);
+        return;
+      }
+      const errors = t.github.oauthErrors;
+      switch (result.reason) {
+        case 'access_denied':
+          pushToast(errors.accessDeniedTitle, errors.accessDeniedDetail, 'warning');
+          break;
+        case 'state_mismatch':
+          pushToast(errors.stateMismatchTitle, errors.stateMismatchDetail, 'warning');
+          break;
+        case 'exchange_failed':
+          pushToast(errors.exchangeFailedTitle, errors.exchangeFailedDetail, 'danger');
+          break;
+        case 'oauth_error':
+        default:
+          pushToast(errors.genericTitle, errors.genericDetail, 'danger');
+          break;
+      }
+    },
+    [pushToast, t],
+  );
+
+  const github = useGitHubSession(trackedFetch, {
+    onOAuthResult: handleGitHubOAuthResult,
+  });
+  const {
+    disconnect: disconnectGitHub,
+    isAppSession: isGitHubAppSession,
+    startOAuthSignIn: startGitHubOAuth,
+  } = github;
+
+  const githubAppInstallUrl = useMemo(
+    () =>
+      isGitHubAppSession && githubAppConfig
+        ? buildGitHubAppInstallUrl(githubAppConfig.slug)
+        : null,
+    [githubAppConfig, isGitHubAppSession],
+  );
 
   const resetRemoteLookups = useCallback(() => {
     if (osvAbortRef.current) {
@@ -617,18 +678,30 @@ export default function App() {
     setIsShortcutsOpen(false);
     if (github.user && github.token) {
       setIsGitHubConnectOpen(false);
+      setOpenConnectWithToken(false);
       setIsGitHubPickerOpen(true);
     } else {
       openPickerAfterConnectRef.current = true;
       setIsGitHubPickerOpen(false);
+      setOpenConnectWithToken(false);
       setIsGitHubConnectOpen(true);
     }
   }, [github.token, github.user]);
+
+  const handleOpenGitHubToken = useCallback(() => {
+    setIsPaletteOpen(false);
+    setIsShortcutsOpen(false);
+    setIsGitHubPickerOpen(false);
+    openPickerAfterConnectRef.current = true;
+    setOpenConnectWithToken(true);
+    setIsGitHubConnectOpen(true);
+  }, []);
 
   const handleOpenGitHubPicker = useCallback(() => {
     setIsPaletteOpen(false);
     setIsShortcutsOpen(false);
     setIsGitHubConnectOpen(false);
+    setOpenConnectWithToken(false);
     if (github.user && github.token) {
       setIsGitHubPickerOpen(true);
     } else {
@@ -640,6 +713,7 @@ export default function App() {
   const handleOpenGitHubAccount = useCallback(() => {
     openPickerAfterConnectRef.current = false;
     setIsGitHubPickerOpen(false);
+    setOpenConnectWithToken(false);
     setIsGitHubConnectOpen(true);
   }, []);
 
@@ -652,6 +726,7 @@ export default function App() {
       );
       if (openPickerAfterConnectRef.current) {
         openPickerAfterConnectRef.current = false;
+        setOpenConnectWithToken(false);
         setIsGitHubConnectOpen(false);
         setIsGitHubPickerOpen(true);
       }
@@ -664,6 +739,7 @@ export default function App() {
     disconnectGitHub();
     setIsGitHubPickerOpen(false);
     setIsGitHubConnectOpen(false);
+    setOpenConnectWithToken(false);
     pushToast(
       t.app.toasts.githubDisconnectedTitle,
       t.app.toasts.githubDisconnectedDetail,
@@ -672,11 +748,13 @@ export default function App() {
   }, [disconnectGitHub, pushToast, t]);
 
   const handleGitHubUnauthorized = useCallback(() => {
+    const expandToken = !isGitHubAppSession;
     disconnectGitHub();
     setIsGitHubPickerOpen(false);
     openPickerAfterConnectRef.current = true;
+    setOpenConnectWithToken(expandToken);
     setIsGitHubConnectOpen(true);
-  }, [disconnectGitHub]);
+  }, [disconnectGitHub, isGitHubAppSession]);
 
   const handleSelectGitHubLockfile = useCallback(
     (content: string, filename: string, label: string) => {
@@ -842,6 +920,7 @@ export default function App() {
         isAnalyzing={isAnalyzing}
         isFetchingGitHub={isFetchingGitHub}
         networkEntries={networkEntries}
+        authWorkerHost={githubAppConfig?.workerHost}
         onClearNetworkLog={() => setNetworkEntries([])}
         onReturnWelcome={handleReturnWelcome}
         onOpenCommandPalette={() => {
@@ -863,6 +942,10 @@ export default function App() {
         githubUser={github.user}
         onOpenGitHubPicker={handleOpenGitHubPicker}
         onDisconnectGitHub={handleDisconnectGitHub}
+        isGitHubOAuthEnabled={githubAppConfig !== null}
+        isExchangingGitHubOAuth={github.isExchangingOAuth}
+        onStartGitHubOAuth={() => void startGitHubOAuth()}
+        githubAppInstallUrl={githubAppInstallUrl}
       />
 
       {/* Inline Notification Strip (workbench or diff) */}
@@ -963,6 +1046,10 @@ export default function App() {
             onOpenDiffDemo={handleOpenDiffDemo}
             githubUser={github.user}
             onOpenGitHub={handleOpenGitHub}
+            isGitHubOAuthEnabled={githubAppConfig !== null}
+            isExchangingGitHubOAuth={github.isExchangingOAuth}
+            onStartGitHubOAuth={() => void startGitHubOAuth()}
+            onOpenGitHubToken={handleOpenGitHubToken}
           />
         </main>
       ) : (
@@ -1316,7 +1403,10 @@ export default function App() {
       {/* GitHub Connect & Repository Picker Modals */}
       <GitHubConnectDialog
         isOpen={isGitHubConnectOpen}
-        onClose={() => setIsGitHubConnectOpen(false)}
+        onClose={() => {
+          setIsGitHubConnectOpen(false);
+          setOpenConnectWithToken(false);
+        }}
         user={github.user}
         isConnecting={github.isConnecting}
         authError={github.authError}
@@ -1325,6 +1415,11 @@ export default function App() {
         onDisconnect={handleDisconnectGitHub}
         onConnected={handleGitHubConnected}
         onOpenRepoPicker={handleOpenGitHubPicker}
+        isOAuthEnabled={githubAppConfig !== null}
+        isExchangingOAuth={github.isExchangingOAuth}
+        onStartOAuthSignIn={() => void startGitHubOAuth()}
+        initialShowToken={openConnectWithToken}
+        appInstallUrl={githubAppInstallUrl}
       />
 
       {github.user && github.token && (
@@ -1343,6 +1438,8 @@ export default function App() {
           onOpenAccount={handleOpenGitHubAccount}
           onDisconnect={handleDisconnectGitHub}
           onUnauthorized={handleGitHubUnauthorized}
+          appSlug={githubAppConfig?.slug ?? null}
+          isAppSession={isGitHubAppSession}
         />
       )}
 

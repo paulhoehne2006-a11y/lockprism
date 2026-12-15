@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://avatars.githubusercontent.com; worker-src 'self' blob:; connect-src 'self' https://api.osv.dev https://api.deps.dev https://raw.githubusercontent.com https://api.github.com; object-src 'none'; base-uri 'self';"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://avatars.githubusercontent.com; worker-src 'self' blob:; connect-src 'self' https://api.osv.dev https://api.deps.dev https://raw.githubusercontent.com https://api.github.com %VITE_AUTH_WORKER_ORIGIN%; object-src 'none'; base-uri 'self';"
     />
     <meta
       name="description"
