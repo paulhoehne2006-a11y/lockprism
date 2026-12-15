@@ -21,7 +21,7 @@ export function BrandMark({ size = 24, className = '' }: BrandMarkProps) {
         width="30"
         height="30"
         rx="7"
-        fill="#0d0f14"
+        fill="#0e1015"
         stroke="rgba(255,255,255,0.12)"
         strokeWidth="1"
       />
@@ -35,7 +35,7 @@ export function BrandMark({ size = 24, className = '' }: BrandMarkProps) {
       {/* Optical prism facet diamond */}
       <polygon
         points="16,5.5 23.5,16 16,26.5 9.5,16"
-        fill="#12151c"
+        fill="#13161d"
         stroke="#f4f5f7"
         strokeWidth="1.5"
         strokeLinejoin="round"
@@ -56,7 +56,7 @@ export function BrandMark({ size = 24, className = '' }: BrandMarkProps) {
       {/* Primary refracted optical teal ray */}
       <path
         d="M21.5 12.5L27.5 10.5"
-        stroke="#2dd4bf"
+        stroke="#26b5a4"
         strokeWidth="1.7"
         strokeLinecap="round"
       />
