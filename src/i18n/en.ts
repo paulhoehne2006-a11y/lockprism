@@ -183,7 +183,9 @@ export const en = {
     githubMenuAria: 'GitHub account menu',
     githubSignedInAs: 'Signed in to GitHub',
     githubChooseRepo: 'Choose repository…',
+    githubGrantAccess: 'Grant repository access',
     githubDisconnect: 'Disconnect',
+    githubSignInShort: 'Sign in',
   },
   welcome: {
     sectionAria: 'Open a lockfile in LockPrism',
@@ -208,6 +210,7 @@ export const en = {
     githubPasteLabel: 'Paste repository link',
     githubConnectLabel: 'Browse repositories',
     githubConnectHint: 'Supports private repos via fine-grained PAT',
+    githubSignInHint: 'Read-only access to Contents & Metadata',
     githubConnectButton: 'Connect GitHub',
     githubConnectedHint: (login: string) => `Connected as @${login}`,
     githubBrowseButton: 'Browse repositories',
@@ -599,7 +602,7 @@ export const en = {
       githubSubConnected: (login: string) =>
         `Browse private and public repos as @${login}`,
       githubSubDisconnected:
-        'Connect a read-only GitHub token to browse repositories',
+        'Sign in with GitHub or connect a read-only token to browse repositories',
     },
     footerNavigate: 'Navigate',
     footerExecute: 'Open',
@@ -657,6 +660,7 @@ export const en = {
       githubFile: (file: string) => `Fetched public lockfile (${file})`,
       githubGeneric: 'Fetched public lockfile',
       githubApi: 'GitHub API (token, read-only)',
+      githubAuth: 'GitHub login code exchange',
       other: (host: string) => `Request to ${host || 'unknown host'}`,
     },
   },
@@ -665,6 +669,14 @@ export const en = {
     connectTitle: 'Connect GitHub',
     connectedTitle: 'GitHub account',
     closeAria: 'Close GitHub dialog',
+    signInWithGitHub: 'Sign in with GitHub',
+    signingInWithGitHub: 'Signing in…',
+    signInDescription:
+      'Sign in via the LockPrism GitHub App with read-only access to Contents and Metadata only. You choose which repositories to grant access to.',
+    advancedUseToken: 'Advanced: use a personal token',
+    manageAccessLink: 'Manage repository access',
+    grantAccessButton: 'Grant repository access',
+    reloadReposButton: 'Reload',
     tokenLabel: 'Personal access token',
     tokenPlaceholder: 'github_pat_…',
     tokenAria: 'GitHub personal access token',
@@ -701,6 +713,8 @@ export const en = {
     emptyMineNoneTitle: 'No repositories found',
     emptyMineNoneBody:
       'Check that your token grants read-only Metadata and Contents access to the repositories you want to inspect.',
+    emptyAppNoneBody:
+      'No repositories are shared with LockPrism yet. Grant read-only access to one or more repositories on GitHub, then click Reload.',
     emptyPublicTitle: 'No public repositories found',
     emptyPublicBody: 'Try a different keyword or owner/repo name.',
     privateBadge: 'Private',
@@ -731,6 +745,19 @@ export const en = {
       network:
         'Network error while contacting api.github.com. Check your connection and try again.',
       other: 'GitHub API request failed. Please try again.',
+    },
+    oauthErrors: {
+      accessDeniedTitle: 'GitHub sign-in cancelled',
+      accessDeniedDetail: 'Authorization was cancelled on GitHub.',
+      stateMismatchTitle: 'GitHub sign-in could not be verified',
+      stateMismatchDetail:
+        'The login state did not match this browser tab. Please click Sign in with GitHub to try again.',
+      exchangeFailedTitle: 'GitHub sign-in failed',
+      exchangeFailedDetail:
+        'Could not complete the sign-in with GitHub. Please try again.',
+      genericTitle: 'GitHub sign-in error',
+      genericDetail:
+        'An unexpected error occurred during GitHub sign-in. Please try again.',
     },
   },
   toasts: {

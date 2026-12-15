@@ -3,10 +3,12 @@ import {
   CheckCircle2,
   ChevronDown,
   Download,
+  ExternalLink,
   FileCode2,
   FolderGit2,
   GitBranch,
   GitCompareArrows,
+  Github,
   Home,
   Loader2,
   LogOut,
@@ -48,6 +50,7 @@ export interface HeaderBarProps {
   isAnalyzing: boolean;
   isFetchingGitHub: boolean;
   networkEntries: NetworkAuditEntry[];
+  authWorkerHost?: string;
   onClearNetworkLog: () => void;
   onReturnWelcome: () => void;
   onOpenCommandPalette: () => void;
@@ -64,6 +67,10 @@ export interface HeaderBarProps {
   githubUser: GitHubUser | null;
   onOpenGitHubPicker: () => void;
   onDisconnectGitHub: () => void;
+  isGitHubOAuthEnabled?: boolean;
+  isExchangingGitHubOAuth?: boolean;
+  onStartGitHubOAuth?: () => void;
+  githubAppInstallUrl?: string | null;
 }
 
 export function HeaderBar({
@@ -80,6 +87,7 @@ export function HeaderBar({
   isAnalyzing,
   isFetchingGitHub,
   networkEntries,
+  authWorkerHost,
   onClearNetworkLog,
   onReturnWelcome,
   onOpenCommandPalette,
@@ -96,6 +104,10 @@ export function HeaderBar({
   githubUser,
   onOpenGitHubPicker,
   onDisconnectGitHub,
+  isGitHubOAuthEnabled = false,
+  isExchangingGitHubOAuth = false,
+  onStartGitHubOAuth,
+  githubAppInstallUrl = null,
 }: HeaderBarProps) {
   const { t, locale, setLocale } = useT();
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -443,6 +455,7 @@ export function HeaderBar({
         <NetworkAuditPopover
           entries={networkEntries}
           onClear={onClearNetworkLog}
+          authWorkerHost={authWorkerHost}
         />
 
         {hasGraph && (
@@ -639,6 +652,28 @@ export function HeaderBar({
           </div>
         )}
 
+        {/* GitHub Sign-In Button (when OAuth is configured and user is signed out) */}
+        {!githubUser && isGitHubOAuthEnabled && onStartGitHubOAuth && (
+          <button
+            type="button"
+            disabled={isExchangingGitHubOAuth}
+            onClick={onStartGitHubOAuth}
+            aria-label={t.github.signInWithGitHub}
+            title={t.github.signInWithGitHub}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#13161d] text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.18] hover:bg-[#191d26] hover:text-[#f3f4f6] disabled:cursor-not-allowed disabled:opacity-55 lg:w-auto lg:px-2"
+          >
+            {isExchangingGitHubOAuth ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#26b5a4]" />
+            ) : (
+              <Github className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span className="hidden lg:inline xl:hidden">
+              {t.header.githubSignInShort}
+            </span>
+            <span className="hidden xl:inline">{t.github.signInWithGitHub}</span>
+          </button>
+        )}
+
         {/* GitHub Connected Indicator & Menu */}
         {githubUser && (
           <div ref={githubMenuRef} className="relative">
@@ -703,6 +738,20 @@ export function HeaderBar({
                   <FolderGit2 className="h-3.5 w-3.5 shrink-0 text-[#9ca3af]" />
                   <span className="truncate">{t.header.githubChooseRepo}</span>
                 </button>
+
+                {githubAppInstallUrl && (
+                  <a
+                    href={githubAppInstallUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    role="menuitem"
+                    onClick={() => setGithubMenuOpen(false)}
+                    className="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-2 text-left text-xs font-medium text-[#d1d5db] transition hover:bg-white/[0.05] hover:text-[#f3f4f6]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#9ca3af]" />
+                    <span className="truncate">{t.header.githubGrantAccess}</span>
+                  </a>
+                )}
 
                 <div className="my-1 border-t border-white/[0.08]" />
 

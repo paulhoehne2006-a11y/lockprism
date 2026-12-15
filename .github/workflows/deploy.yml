@@ -31,6 +31,11 @@ jobs:
         run: npm ci
 
       - name: Build static site
+        env:
+          VITE_GITHUB_APP_CLIENT_ID: ${{ vars.LOCKPRISM_GH_APP_CLIENT_ID }}
+          VITE_GITHUB_APP_SLUG: ${{ vars.LOCKPRISM_GH_APP_SLUG }}
+          VITE_AUTH_WORKER_URL: ${{ vars.LOCKPRISM_AUTH_WORKER_URL }}
+          VITE_AUTH_WORKER_ORIGIN: ${{ vars.LOCKPRISM_AUTH_WORKER_ORIGIN }}
         run: npm run build
 
       - name: Configure GitHub Pages

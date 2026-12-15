@@ -6,6 +6,7 @@ import {
 import {
   createGitHubClient,
   GitHubApiError,
+  isGitHubAppUserToken,
 } from '../src/core/github';
 
 const TEST_TOKEN = 'test-token-secret-9f8e7d6c5b+abc';
@@ -577,5 +578,99 @@ describe('createTrackedFetch with api.github.com', () => {
     expect(serialized).not.toContain(TEST_TOKEN);
     expect(serialized).not.toContain('Bearer');
     expect(serialized.toLowerCase()).not.toContain('authorization');
+  });
+});
+
+describe('GitHub App user-to-server tokens (ghu_)', () => {
+  const APP_TOKEN = 'ghu_test_app_token_secret_1234567890';
+
+  it('identifies ghu_ prefixed tokens with isGitHubAppUserToken', () => {
+    expect(isGitHubAppUserToken(APP_TOKEN)).toBe(true);
+    expect(isGitHubAppUserToken(`  ${APP_TOKEN}  `)).toBe(true);
+    expect(isGitHubAppUserToken('github_pat_abc')).toBe(false);
+    expect(isGitHubAppUserToken('ghp_abc')).toBe(false);
+    expect(isGitHubAppUserToken('')).toBe(false);
+  });
+
+  it('lists repos via paginated /user/installations and /repositories, deduplicates, and sorts by pushedAt desc', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      // Installations page 1
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { installations: [{ id: 10 }, { id: 'bad' }, { id: -1 }, { id: 10 }] },
+          200,
+          { link: '<https://api.github.com/user/installations?per_page=100&page=2>; rel="next"' },
+        ),
+      )
+      // Installations page 2
+      .mockResolvedValueOnce(jsonResponse({ installations: [{ id: 20 }] }))
+      // Installation 10 repos page 1
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            repositories: [
+              makeRawRepo('acme', 'older', { pushed_at: '2026-01-01T00:00:00Z' }),
+              makeRawRepo('Acme', 'shared', { pushed_at: '2026-03-01T00:00:00Z', private: true }),
+            ],
+          },
+          200,
+          {
+            link: '<https://api.github.com/user/installations/10/repositories?per_page=100&page=2>; rel="next"',
+          },
+        ),
+      )
+      // Installation 10 repos page 2
+      .mockResolvedValueOnce(
+        jsonResponse({
+          repositories: [makeRawRepo('acme', 'newest', { pushed_at: '2026-05-10T12:00:00Z' })],
+        }),
+      )
+      // Installation 20 repos (includes duplicate with different case)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          repositories: [
+            makeRawRepo('acme', 'shared', { pushed_at: '2026-03-01T00:00:00Z' }),
+            makeRawRepo('other', 'mid', { pushed_at: '2026-02-15T08:00:00Z' }),
+          ],
+        }),
+      );
+
+    const client = createGitHubClient({ token: APP_TOKEN, fetchImpl });
+    const repos = await client.listViewerRepos();
+
+    const calledUrls = fetchImpl.mock.calls.map((call) => String(call[0]));
+    expect(calledUrls).toEqual([
+      'https://api.github.com/user/installations?per_page=100',
+      'https://api.github.com/user/installations?per_page=100&page=2',
+      'https://api.github.com/user/installations/10/repositories?per_page=100',
+      'https://api.github.com/user/installations/10/repositories?per_page=100&page=2',
+      'https://api.github.com/user/installations/20/repositories?per_page=100',
+    ]);
+    expect(calledUrls.some((url) => url.includes('/user/repos'))).toBe(false);
+
+    expect(repos.map((r) => r.fullName)).toEqual([
+      'acme/newest',
+      'Acme/shared',
+      'other/mid',
+      'acme/older',
+    ]);
+  });
+
+  it('returns an empty list when the user has zero installations or empty installation repos', async () => {
+    const noInstFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({ installations: [] }),
+    );
+    const noInstClient = createGitHubClient({ token: APP_TOKEN, fetchImpl: noInstFetch });
+    await expect(noInstClient.listViewerRepos()).resolves.toEqual([]);
+    expect(noInstFetch).toHaveBeenCalledTimes(1);
+
+    const emptyRepoFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ installations: [{ id: 42 }] }))
+      .mockResolvedValueOnce(jsonResponse({ repositories: [] }));
+    const emptyRepoClient = createGitHubClient({ token: APP_TOKEN, fetchImpl: emptyRepoFetch });
+    await expect(emptyRepoClient.listViewerRepos()).resolves.toEqual([]);
+    expect(emptyRepoFetch).toHaveBeenCalledTimes(2);
   });
 });

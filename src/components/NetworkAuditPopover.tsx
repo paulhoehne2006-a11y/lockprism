@@ -8,6 +8,7 @@ import { formatDurationMs } from './uiHelpers';
 export interface NetworkAuditPopoverProps {
   entries: NetworkAuditEntry[];
   onClear: () => void;
+  authWorkerHost?: string;
 }
 
 function formatByteSize(bytes: number): string {
@@ -57,6 +58,8 @@ function formatEntryNote(entry: NetworkAuditEntry, t: Messages): string {
     }
     case 'github-api':
       return t.network.notes.githubApi;
+    case 'github-auth':
+      return t.network.notes.githubAuth;
     case 'other':
     default:
       return t.network.notes.other(entry.host);
@@ -66,6 +69,7 @@ function formatEntryNote(entry: NetworkAuditEntry, t: Messages): string {
 export function NetworkAuditPopover({
   entries,
   onClear,
+  authWorkerHost,
 }: NetworkAuditPopoverProps) {
   const { t } = useT();
   const [isOpen, setIsOpen] = useState(false);
@@ -210,6 +214,7 @@ export function NetworkAuditPopover({
               </span>
               <span className="text-right font-mono text-[10px] leading-relaxed text-[#717887]">
                 api.osv.dev · api.deps.dev · raw.githubusercontent.com · api.github.com
+                {authWorkerHost ? ` · ${authWorkerHost}` : ''}
               </span>
             </div>
           </div>
