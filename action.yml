@@ -1,0 +1,406 @@
+name: LockPrism Audit
+description: >-
+  Audit package-lock.json, pnpm-lock.yaml, or Cargo.lock locally on the runner,
+  optionally scan OSV.dev, and publish separate CycloneDX 1.6 SBOM and VEX
+  artifacts aligned with BSI TR-03183-2 v2.1.0.
+
+inputs:
+  lockfile:
+    description: >-
+      Path to the lockfile (relative to working-directory or absolute). When
+      empty, auto-detects package-lock.json, pnpm-lock.yaml, or Cargo.lock in
+      that order.
+    required: false
+    default: ''
+  working-directory:
+    description: Directory used to locate or auto-detect the lockfile.
+    required: false
+    default: '.'
+  fail-on:
+    description: >-
+      Fail with exit code 1 when any finding has severity >= this threshold
+      (critical, high, medium, or low). Evaluated only when osv is 'true'.
+    required: false
+    default: 'critical'
+  osv:
+    description: >-
+      Set to 'true' to run a live vulnerability scan against https://api.osv.dev.
+      Set to 'false' to skip --osv and --fail-on (no OSV network calls).
+    required: false
+    default: 'true'
+  upload-artifacts:
+    description: >-
+      Upload the separate sbom.cdx.json and vex.cdx.json files as a workflow
+      artifact ('true' or 'false').
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js 22
+      uses: actions/setup-node@v6
+      with:
+        node-version: '22'
+
+    - name: Install LockPrism dependencies
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci
+
+    - name: Run LockPrism audit
+      id: audit
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        OUT_ROOT: ${{ runner.temp }}
+        INPUT_LOCKFILE: ${{ inputs.lockfile }}
+        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_OSV: ${{ inputs.osv }}
+      run: |
+        set -euo pipefail
+
+        trim() {
+          local s="$1"
+          s="${s#"${s%%[![:space:]]*}"}"
+          s="${s%"${s##*[![:space:]]}"}"
+          printf '%s' "$s"
+        }
+
+        DELIM="LOCKPRISM_$(node -e "process.stdout.write(require('node:crypto').randomBytes(12).toString('hex'))")"
+        write_output() {
+          {
+            printf '%s<<%s\n' "$1" "$DELIM"
+            printf '%s\n' "$2"
+            printf '%s\n' "$DELIM"
+          } >> "$GITHUB_OUTPUT"
+        }
+
+        NORM_OUT_ROOT="$(node -p "require('node:path').resolve(process.argv[1])" -- "$OUT_ROOT")"
+        ARTIFACTS_DIR="$(node -p "require('node:path').resolve(process.argv[1], 'lockprism-artifacts')" -- "$NORM_OUT_ROOT")"
+        SBOM_PATH="$(node -p "require('node:path').resolve(process.argv[1], 'sbom.cdx.json')" -- "$ARTIFACTS_DIR")"
+        VEX_PATH="$(node -p "require('node:path').resolve(process.argv[1], 'vex.cdx.json')" -- "$ARTIFACTS_DIR")"
+        REPORT_PATH="$(node -p "require('node:path').resolve(process.argv[1], 'lockprism-report.json')" -- "$NORM_OUT_ROOT")"
+        STDERR_PATH="$(node -p "require('node:path').resolve(process.argv[1], 'lockprism-stderr.log')" -- "$NORM_OUT_ROOT")"
+
+        rm -rf -- "$ARTIFACTS_DIR" "$REPORT_PATH" "$STDERR_PATH"
+        mkdir -p -- "$ARTIFACTS_DIR"
+
+        LOCKFILE_REL=""
+        emit_outputs() {
+          local code="$1"
+          write_output "exit_code" "$code"
+          write_output "lockfile_rel" "$LOCKFILE_REL"
+          if [[ -f "$SBOM_PATH" ]]; then
+            write_output "sbom_path" "$SBOM_PATH"
+          else
+            write_output "sbom_path" ""
+          fi
+          if [[ -f "$VEX_PATH" ]]; then
+            write_output "vex_path" "$VEX_PATH"
+          else
+            write_output "vex_path" ""
+          fi
+          if [[ -f "$REPORT_PATH" ]]; then
+            write_output "report_path" "$REPORT_PATH"
+          else
+            write_output "report_path" ""
+          fi
+          if [[ -f "$STDERR_PATH" ]]; then
+            write_output "stderr_path" "$STDERR_PATH"
+          else
+            write_output "stderr_path" ""
+          fi
+        }
+
+        fail_setup() {
+          local msg="$1"
+          echo "::error::${msg}"
+          printf '%s\n' "$msg" > "$STDERR_PATH"
+          emit_outputs 2
+          exit 0
+        }
+
+        OSV_NORM="$(printf '%s' "$(trim "$INPUT_OSV")" | tr '[:upper:]' '[:lower:]')"
+        if [[ "$OSV_NORM" != "true" && "$OSV_NORM" != "false" ]]; then
+          fail_setup "Invalid 'osv' input. Expected 'true' or 'false'."
+        fi
+
+        FAIL_ON_NORM=""
+        if [[ "$OSV_NORM" == "true" ]]; then
+          FAIL_ON_NORM="$(printf '%s' "$(trim "$INPUT_FAIL_ON")" | tr '[:upper:]' '[:lower:]')"
+          case "$FAIL_ON_NORM" in
+            critical|high|medium|low) ;;
+            *)
+              fail_setup "Invalid 'fail-on' input. Expected one of: critical, high, medium, low."
+              ;;
+          esac
+        fi
+
+        WORKDIR_RAW="$(trim "$INPUT_WORKING_DIRECTORY")"
+        if [[ -z "$WORKDIR_RAW" ]]; then
+          WORKDIR_RAW="."
+        fi
+        if [[ ! -d "$WORKDIR_RAW" ]]; then
+          fail_setup "Working directory does not exist."
+        fi
+        ABS_WORKDIR="$(node -p "require('node:path').resolve(process.argv[1])" -- "$WORKDIR_RAW")"
+
+        LOCKFILE_RAW="$(trim "$INPUT_LOCKFILE")"
+        if [[ -n "$LOCKFILE_RAW" ]]; then
+          ABS_LOCKFILE="$(node -p "require('node:path').resolve(process.argv[1], process.argv[2])" -- "$ABS_WORKDIR" "$LOCKFILE_RAW")"
+          if [[ ! -f "$ABS_LOCKFILE" ]]; then
+            fail_setup "Specified lockfile does not exist."
+          fi
+        else
+          ABS_LOCKFILE=""
+          for candidate in package-lock.json pnpm-lock.yaml Cargo.lock; do
+            if [[ -f "${ABS_WORKDIR}/${candidate}" ]]; then
+              ABS_LOCKFILE="$(node -p "require('node:path').resolve(process.argv[1], process.argv[2])" -- "$ABS_WORKDIR" "$candidate")"
+              break
+            fi
+          done
+          if [[ -z "$ABS_LOCKFILE" ]]; then
+            fail_setup "No supported lockfile found in working-directory (checked package-lock.json, pnpm-lock.yaml, Cargo.lock)."
+          fi
+        fi
+
+        LOCKFILE_REL="$(node -p "const p = require('node:path'); const rel = p.relative(process.cwd(), process.argv[1]); (rel && rel !== '..' && !rel.startsWith('..' + p.sep) && !p.isAbsolute(rel) ? rel : process.argv[1]).split(p.sep).join('/')" -- "$ABS_LOCKFILE")"
+
+        CLI_ARGS=(audit "$ABS_LOCKFILE" --out-sbom "$SBOM_PATH" --out-vex "$VEX_PATH" --json)
+        if [[ "$OSV_NORM" == "true" ]]; then
+          CLI_ARGS+=(--osv --fail-on "$FAIL_ON_NORM")
+        fi
+
+        set +e
+        npm --prefix "$ACTION_PATH" run --silent cli -- "${CLI_ARGS[@]}" > "$REPORT_PATH" 2> "$STDERR_PATH"
+        EXIT_CODE=$?
+        set -e
+
+        if [[ -s "$STDERR_PATH" ]]; then
+          cat -- "$STDERR_PATH" >&2
+        fi
+
+        if [[ "$EXIT_CODE" -eq 0 || "$EXIT_CODE" -eq 1 ]]; then
+          if [[ ! -s "$REPORT_PATH" ]] || ! node -e "const r = JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')); if (typeof r.packageCount !== 'number') process.exit(1);" -- "$REPORT_PATH" 2>/dev/null; then
+            printf 'LockPrism CLI did not produce a valid JSON report (raw exit code %s).\n' "$EXIT_CODE" >> "$STDERR_PATH"
+            EXIT_CODE=2
+          fi
+        fi
+
+        emit_outputs "$EXIT_CODE"
+
+    - name: Write job summary
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.audit.outputs.exit_code }}
+        REPORT_PATH: ${{ steps.audit.outputs.report_path }}
+        STDERR_PATH: ${{ steps.audit.outputs.stderr_path }}
+        LOCKFILE_REL: ${{ steps.audit.outputs.lockfile_rel }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        node --input-type=commonjs <<'EOF'
+        const fs = require('node:fs');
+
+        const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+        if (!summaryPath) process.exit(0);
+
+        const rawCode = process.env.EXIT_CODE ?? '2';
+        const exitCode = /^\d+$/.test(rawCode) ? Number(rawCode) : 2;
+        const reportPath = process.env.REPORT_PATH || '';
+        const stderrPath = process.env.STDERR_PATH || '';
+        const lockfileRel = process.env.LOCKFILE_REL || '';
+        const failOn = (process.env.INPUT_FAIL_ON || 'critical').trim().toUpperCase();
+
+        const escapeCell = (value) =>
+          String(value ?? '')
+            .replace(/[\r\n]+/g, ' ')
+            .replace(/\\/g, '\\\\')
+            .replace(/\|/g, '\\|')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .trim();
+
+        const escapeCode = (value) => {
+          const cleaned = String(value ?? '')
+            .replace(/[\r\n]+/g, ' ')
+            .replace(/\|/g, '\\|')
+            .replace(/`/g, "'")
+            .trim();
+          return `\`${cleaned}\``;
+        };
+
+        const truncate = (value, max) =>
+          value.length > max ? `${value.slice(0, max - 1)}…` : value;
+
+        let report = null;
+        if (reportPath && fs.existsSync(reportPath)) {
+          try {
+            const parsed = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+            if (parsed && typeof parsed.packageCount === 'number') {
+              report = parsed;
+            }
+          } catch {
+            report = null;
+          }
+        }
+
+        const lines = [];
+
+        if (!report || (exitCode !== 0 && exitCode !== 1)) {
+          lines.push(`## LockPrism Audit — Error (exit code ${exitCode})`);
+          lines.push('');
+          if (lockfileRel) {
+            lines.push(`- **Lockfile:** ${escapeCode(lockfileRel)}`);
+          }
+          lines.push('- The audit did not complete successfully. Check the step logs for details.');
+          if (stderrPath && fs.existsSync(stderrPath)) {
+            const rawErr = fs.readFileSync(stderrPath, 'utf8').trim();
+            if (rawErr) {
+              const tail = rawErr.split(/\r?\n/).slice(-30).join('\n');
+              const clipped = tail.length > 2000 ? tail.slice(-2000) : tail;
+              const safeErr = clipped.replace(/~~~/g, '~~~ ');
+              lines.push('');
+              lines.push('~~~text');
+              lines.push(safeErr);
+              lines.push('~~~');
+            }
+          }
+          lines.push('');
+          fs.appendFileSync(summaryPath, `${lines.join('\n')}\n`, 'utf8');
+          process.exit(0);
+        }
+
+        const statusLabel =
+          exitCode === 1 || report.thresholdExceeded
+            ? `FAIL (severity >= ${failOn})`
+            : 'PASS';
+        const project = report.rootVersion
+          ? `${report.rootName}@${report.rootVersion}`
+          : String(report.rootName ?? 'unknown');
+        const cycles = Array.isArray(report.cyclesDetected) ? report.cyclesDetected.length : 0;
+        const bsi = report.bsiAudit || {};
+
+        lines.push(`## LockPrism Audit — ${statusLabel}`);
+        lines.push('');
+        if (lockfileRel) {
+          lines.push(`- **Lockfile:** ${escapeCode(lockfileRel)}`);
+        }
+        lines.push(`- **Project:** ${escapeCode(project)} (${escapeCode(report.format || 'unknown')})`);
+        lines.push(
+          `- **Packages:** ${report.packageCount} total (${report.directCount} direct, ${report.transitiveCount} transitive; max depth ${report.maxDepth}; ${report.duplicateCount} duplicate groups; ${cycles} cycles)`,
+        );
+        lines.push(
+          `- **BSI TR-03183-2 v2.1.0:** ${bsi.overallScore ?? 0}% (${bsi.passedChecks ?? 0} pass, ${bsi.partialChecks ?? 0} partial, ${bsi.gapChecks ?? 0} gap / ${bsi.totalChecks ?? 0} total)`,
+        );
+
+        if (!report.osvScanned) {
+          lines.push('- **OSV.dev scan:** Skipped (`osv: false`; `--fail-on` gate not evaluated)');
+        } else {
+          const vulns = Array.isArray(report.vulnerabilities) ? report.vulnerabilities : [];
+          const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, OTHER: 0 };
+          for (const v of vulns) {
+            if (v.severity === 'CRITICAL') counts.CRITICAL += 1;
+            else if (v.severity === 'HIGH') counts.HIGH += 1;
+            else if (v.severity === 'MEDIUM') counts.MEDIUM += 1;
+            else if (v.severity === 'LOW') counts.LOW += 1;
+            else counts.OTHER += 1;
+          }
+
+          lines.push(`- **OSV.dev scan:** Enabled (gate threshold: ${escapeCode(failOn)})`);
+          lines.push('');
+          lines.push('### Vulnerabilities');
+          lines.push('');
+          lines.push('| Critical | High | Medium | Low | None / Unknown | Total |');
+          lines.push('| ---: | ---: | ---: | ---: | ---: | ---: |');
+          lines.push(
+            `| ${counts.CRITICAL} | ${counts.HIGH} | ${counts.MEDIUM} | ${counts.LOW} | ${counts.OTHER} | ${vulns.length} |`,
+          );
+
+          if (vulns.length > 0) {
+            const rank = { CRITICAL: 5, HIGH: 4, MEDIUM: 3, LOW: 2, NONE: 1, UNKNOWN: 0 };
+            const sorted = [...vulns].sort((a, b) => {
+              const r = (rank[b.severity] ?? 0) - (rank[a.severity] ?? 0);
+              if (r !== 0) return r;
+              const s = (typeof b.cvss31Score === 'number' ? b.cvss31Score : -1) -
+                (typeof a.cvss31Score === 'number' ? a.cvss31Score : -1);
+              if (s !== 0) return s;
+              return String(a.canonicalId ?? '').localeCompare(String(b.canonicalId ?? ''));
+            });
+
+            const MAX_FINDINGS = 20;
+            const shown = sorted.slice(0, MAX_FINDINGS);
+            lines.push('');
+            lines.push('### Top Findings');
+            lines.push('');
+            lines.push('| Severity | Advisory | Package | CVSS 3.1 | Fixed | Summary |');
+            lines.push('| --- | --- | --- | ---: | --- | --- |');
+            for (const f of shown) {
+              const cvss = typeof f.cvss31Score === 'number' ? f.cvss31Score.toFixed(1) : '—';
+              const fixed =
+                Array.isArray(f.fixedVersions) && f.fixedVersions.length > 0
+                  ? escapeCell(truncate(f.fixedVersions.join(', '), 40))
+                  : '—';
+              const summary = escapeCell(truncate(String(f.summary ?? ''), 120)) || '—';
+              lines.push(
+                `| ${escapeCell(f.severity)} | ${escapeCode(f.canonicalId)} | ${escapeCode(f.packagePurl)} | ${cvss} | ${fixed} | ${summary} |`,
+              );
+            }
+            if (sorted.length > MAX_FINDINGS) {
+              lines.push('');
+              lines.push(
+                `_Showing top ${MAX_FINDINGS} of ${sorted.length} findings. See \`vex.cdx.json\` for the complete list._`,
+              );
+            }
+          }
+        }
+
+        const warnings = Array.isArray(report.osvWarnings) ? report.osvWarnings : [];
+        if (warnings.length > 0) {
+          const MAX_WARNINGS = 10;
+          lines.push('');
+          lines.push('### Warnings');
+          lines.push('');
+          for (const w of warnings.slice(0, MAX_WARNINGS)) {
+            lines.push(`- ${escapeCell(truncate(String(w), 240))}`);
+          }
+          if (warnings.length > MAX_WARNINGS) {
+            lines.push(`- _…and ${warnings.length - MAX_WARNINGS} more warning(s) (see step logs)._`);
+          }
+        }
+
+        lines.push('');
+        lines.push(
+          '> Per BSI TR-03183-2 v2.1.0 §8.1.14, the CycloneDX 1.6 SBOM (`sbom.cdx.json`, omitting `vulnerabilities`) and VEX (`vex.cdx.json`, linked via `bom-ref`) are generated as separate documents.',
+        );
+        lines.push('');
+
+        fs.appendFileSync(summaryPath, `${lines.join('\n')}\n`, 'utf8');
+        EOF
+
+    - name: Upload SBOM and VEX artifacts
+      if: inputs.upload-artifacts == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: lockprism-sbom-vex
+        path: ${{ runner.temp }}/lockprism-artifacts
+        if-no-files-found: ignore
+
+    - name: Check audit exit code
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.audit.outputs.exit_code }}
+      run: |
+        code="${EXIT_CODE:-2}"
+        if [[ ! "$code" =~ ^[0-9]+$ ]]; then
+          code=2
+        fi
+        if [[ "$code" -ne 0 ]]; then
+          if [[ "$code" -eq 1 ]]; then
+            echo "::error::LockPrism audit failed: vulnerability severity threshold exceeded (exit code 1)."
+          else
+            echo "::error::LockPrism audit failed with error (exit code ${code})."
+          fi
+          exit "$code"
+        fi
