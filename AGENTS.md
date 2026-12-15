@@ -14,6 +14,7 @@ These binding rules apply to all contributors and coding agents (Antigravity, Cl
      1. `https://api.osv.dev/v1/querybatch` (strictly chunked to `<= 1000` PURLs per request) and `https://api.osv.dev/v1/vulns/{id}` (concurrency cap `<= 6`).
      2. `https://api.deps.dev/v3/...` (optional opt-in SPDX license & repository URL enrichment, concurrency cap `<= 6`).
      3. `https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{file}` (read-only public lockfile fetch; **never** use `github.com/.../raw/...` redirects).
+     4. `https://api.github.com/...` (read-only, only after the user explicitly pastes their own GitHub token: list/search the user's repositories and fetch lockfiles via the contents API). The token is kept in `sessionStorage` only, is sent exclusively to `api.github.com` as `Authorization: Bearer`, is never logged, never written to `localStorage`, URLs or exports, and is cleared on sign-out. Lockfile contents are only downloaded, never uploaded.
 3. **Vite Web Worker Instantiation**:
    - Instantiate the analysis Web Worker inline via:
      ```ts
