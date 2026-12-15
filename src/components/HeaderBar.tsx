@@ -4,10 +4,12 @@ import {
   ChevronDown,
   Download,
   FileCode2,
+  FolderGit2,
   GitBranch,
   GitCompareArrows,
   Home,
   Loader2,
+  LogOut,
   Radar,
   Search,
   ShieldAlert,
@@ -16,6 +18,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import type { GitHubUser } from '../core/github';
 import type {
   DependencyGraph,
   DepsDevEnrichmentResult,
@@ -29,6 +32,7 @@ import type { WorkspaceViewId } from './CommandPalette';
 import type { DemoKind } from './WelcomeStage';
 import type { NetworkAuditEntry } from './networkTracker';
 import { NetworkAuditPopover } from './NetworkAuditPopover';
+import { GitHubAvatar } from './GitHubConnectDialog';
 
 export interface HeaderBarProps {
   graph: DependencyGraph | null;
@@ -57,6 +61,9 @@ export interface HeaderBarProps {
   onAbortDepsDevEnrich: () => void;
   onDownloadSbom: () => void;
   onDownloadVex: () => void;
+  githubUser: GitHubUser | null;
+  onOpenGitHubPicker: () => void;
+  onDisconnectGitHub: () => void;
 }
 
 export function HeaderBar({
@@ -86,21 +93,32 @@ export function HeaderBar({
   onAbortDepsDevEnrich,
   onDownloadSbom,
   onDownloadVex,
+  githubUser,
+  onOpenGitHubPicker,
+  onDisconnectGitHub,
 }: HeaderBarProps) {
   const { t, locale, setLocale } = useT();
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [githubMenuOpen, setGithubMenuOpen] = useState(false);
   const [repoInput, setRepoInput] = useState('');
 
   const switcherRef = useRef<HTMLDivElement | null>(null);
   const exportRef = useRef<HTMLDivElement | null>(null);
+  const githubMenuRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const hasGraph = Boolean(graph);
   const busyLoading = isAnalyzing || isFetchingGitHub;
 
   useEffect(() => {
-    if (!switcherOpen && !exportOpen) return;
+    if (!githubUser) {
+      setGithubMenuOpen(false);
+    }
+  }, [githubUser]);
+
+  useEffect(() => {
+    if (!switcherOpen && !exportOpen && !githubMenuOpen) return;
 
     const handlePointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
@@ -110,12 +128,20 @@ export function HeaderBar({
       if (exportOpen && exportRef.current && !exportRef.current.contains(target)) {
         setExportOpen(false);
       }
+      if (
+        githubMenuOpen &&
+        githubMenuRef.current &&
+        !githubMenuRef.current.contains(target)
+      ) {
+        setGithubMenuOpen(false);
+      }
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setSwitcherOpen(false);
         setExportOpen(false);
+        setGithubMenuOpen(false);
       }
     };
 
@@ -125,7 +151,7 @@ export function HeaderBar({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [exportOpen, switcherOpen]);
+  }, [exportOpen, githubMenuOpen, switcherOpen]);
 
   const handleGitHubSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -148,7 +174,7 @@ export function HeaderBar({
     : t.header.depsRunning;
 
   return (
-    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0e1015] px-3 sm:px-4">
+    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.08] bg-[#0e1015] px-3 sm:gap-2 sm:px-4">
       {/* Left: BrandMark + Lockfile Switcher / Compare */}
       <div className="flex min-w-0 items-center gap-2">
         <button
@@ -173,13 +199,18 @@ export function HeaderBar({
               type="button"
               onClick={() => {
                 setExportOpen(false);
+                setGithubMenuOpen(false);
                 setSwitcherOpen((prev) => !prev);
               }}
               aria-expanded={switcherOpen}
               aria-haspopup="dialog"
               aria-label={t.header.switcherAria}
               title={t.header.switcherTitle}
-              className={`inline-flex h-7 max-w-[92px] items-center gap-1.5 rounded-[6px] border px-2 text-xs transition sm:max-w-none ${
+              className={`inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2 text-xs transition sm:max-w-none ${
+                githubUser
+                  ? 'max-w-[min(100%,72px)]'
+                  : 'max-w-[min(100%,92px)]'
+              } ${
                 switcherOpen
                   ? 'border-white/[0.18] bg-[#191d26] text-[#f3f4f6]'
                   : 'border-white/[0.08] bg-[#13161d] text-[#f3f4f6] hover:border-white/[0.15] hover:bg-[#191d26]'
@@ -381,7 +412,7 @@ export function HeaderBar({
       </div>
 
       {/* Center: Command Palette Trigger (desktop) */}
-      <div className="hidden flex-1 justify-center px-2 md:flex">
+      <div className="hidden min-w-0 flex-1 justify-center px-2 md:flex">
         <button
           type="button"
           onClick={onOpenCommandPalette}
@@ -397,8 +428,8 @@ export function HeaderBar({
         </button>
       </div>
 
-      {/* Right: Search (mobile) + Network + OSV + deps.dev + Export + Language */}
-      <div className="flex shrink-0 items-center gap-1.5">
+      {/* Right: Search (mobile) + Network + OSV + deps.dev + Export + GitHub + Language */}
+      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
         <button
           type="button"
           onClick={onOpenCommandPalette}
@@ -512,6 +543,7 @@ export function HeaderBar({
               type="button"
               onClick={() => {
                 setSwitcherOpen(false);
+                setGithubMenuOpen(false);
                 setExportOpen((prev) => !prev);
               }}
               aria-expanded={exportOpen}
@@ -601,6 +633,90 @@ export function HeaderBar({
                   <kbd className="rounded-[4px] border border-white/[0.1] bg-[#0e1015] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[#9ca3af]">
                     4
                   </kbd>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* GitHub Connected Indicator & Menu */}
+        {githubUser && (
+          <div ref={githubMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setSwitcherOpen(false);
+                setExportOpen(false);
+                setGithubMenuOpen((prev) => !prev);
+              }}
+              aria-expanded={githubMenuOpen}
+              aria-haspopup="menu"
+              aria-label={t.header.githubAccountAria(githubUser.login)}
+              title={`@${githubUser.login}`}
+              className={`inline-flex h-7 w-7 items-center justify-center gap-1.5 rounded-[6px] border text-xs transition lg:w-auto lg:px-2 ${
+                githubMenuOpen
+                  ? 'border-white/[0.18] bg-[#191d26] text-[#f3f4f6]'
+                  : 'border-white/[0.08] bg-[#13161d] text-[#d1d5db] hover:border-white/[0.15] hover:bg-[#191d26] hover:text-[#f3f4f6]'
+              }`}
+            >
+              <GitHubAvatar user={githubUser} size="sm" />
+              <span className="hidden max-w-[104px] truncate font-mono text-[11px] lg:inline xl:max-w-[140px]">
+                @{githubUser.login}
+              </span>
+            </button>
+
+            {githubMenuOpen && (
+              <div
+                role="menu"
+                aria-label={t.header.githubMenuAria}
+                className="animate-lp-fade-up absolute right-0 top-full z-50 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-[8px] border border-white/[0.12] bg-[#13161d] p-1.5 shadow-xl shadow-black/60"
+              >
+                <div className="border-b border-white/[0.08] px-2.5 py-2">
+                  <p className="text-[11px] font-medium text-[#717887]">
+                    {t.header.githubSignedInAs}
+                  </p>
+                  {githubUser.name ? (
+                    <>
+                      <p className="mt-0.5 truncate text-xs font-medium text-[#f3f4f6]">
+                        {githubUser.name}
+                      </p>
+                      <p className="truncate font-mono text-[11px] text-[#9ca3af]">
+                        @{githubUser.login}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-0.5 truncate font-mono text-xs font-medium text-[#f3f4f6]">
+                      @{githubUser.login}
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setGithubMenuOpen(false);
+                    onOpenGitHubPicker();
+                  }}
+                  className="mt-1 flex w-full items-center gap-2 rounded-[6px] px-2.5 py-2 text-left text-xs font-medium text-[#f3f4f6] transition hover:bg-white/[0.05]"
+                >
+                  <FolderGit2 className="h-3.5 w-3.5 shrink-0 text-[#9ca3af]" />
+                  <span className="truncate">{t.header.githubChooseRepo}</span>
+                </button>
+
+                <div className="my-1 border-t border-white/[0.08]" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setGithubMenuOpen(false);
+                    onDisconnectGitHub();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-2 text-left text-xs font-medium text-[#f18f9f] transition hover:bg-[#dc4c64]/10"
+                >
+                  <LogOut className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{t.header.githubDisconnect}</span>
                 </button>
               </div>
             )}

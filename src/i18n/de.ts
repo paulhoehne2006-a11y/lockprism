@@ -107,6 +107,9 @@ export const de = {
       vexDownloadedTitle: 'CycloneDX 1.6 VEX heruntergeladen',
       vexDownloadedDetail: (filename: string, count: number) =>
         `${filename} · ${count} ${count === 1 ? 'Meldung' : 'Meldungen'} per bom-ref verknüpft`,
+      githubConnectedTitle: (login: string) => `Mit GitHub verbunden als @${login}`,
+      githubDisconnectedTitle: 'GitHub-Verbindung getrennt',
+      githubDisconnectedDetail: 'Token aus diesem Browser-Tab entfernt.',
     },
     statusBar: {
       summary: (total: number, direct: number, transitive: number) =>
@@ -176,6 +179,11 @@ export const de = {
     exportOpenStudio: 'SBOM / VEX Studio öffnen',
     languageSwitcherAria: 'Sprache der Oberfläche wechseln',
     switchToLanguage: (name: string) => `Sprache auf ${name} umstellen`,
+    githubAccountAria: (login: string) => `GitHub-Konto @${login}`,
+    githubMenuAria: 'GitHub-Kontomenü',
+    githubSignedInAs: 'Bei GitHub angemeldet',
+    githubChooseRepo: 'Repository auswählen…',
+    githubDisconnect: 'Trennen',
   },
   welcome: {
     sectionAria: 'Lockfile in LockPrism öffnen',
@@ -196,6 +204,13 @@ export const de = {
     githubAria: 'Öffentliches GitHub-Repository',
     githubButton: 'Laden',
     githubFetching: 'Lädt…',
+    githubCardTitle: 'Von GitHub laden',
+    githubPasteLabel: 'Repository-Link einfügen',
+    githubConnectLabel: 'Repositories durchsuchen',
+    githubConnectHint: 'Unterstützt private Repos per Fine-grained PAT',
+    githubConnectButton: 'Mit GitHub verbinden',
+    githubConnectedHint: (login: string) => `Verbunden als @${login}`,
+    githubBrowseButton: 'Repositories durchsuchen',
     examplesLabel: 'Beispiel testen',
     exampleNpm: 'npm API',
     examplePnpm: 'pnpm Workspace',
@@ -589,6 +604,11 @@ export const de = {
       demoDiffSub: 'Basis- und aktualisiertes Beispiel-Lockfile vergleichen',
       shortcutsTitle: 'Tastenkürzel',
       shortcutsSub: 'Navigations- und Suchkürzel anzeigen',
+      githubTitle: 'GitHub-Repository öffnen…',
+      githubSubConnected: (login: string) =>
+        `Private und öffentliche Repos als @${login} durchsuchen`,
+      githubSubDisconnected:
+        'Nur lesenden GitHub-Token verbinden, um Repositories zu durchsuchen',
     },
     footerNavigate: 'Auswählen',
     footerExecute: 'Öffnen',
@@ -645,7 +665,83 @@ export const de = {
       depsDev: 'SPDX-Lizenz- & Repository-Daten geladen',
       githubFile: (file: string) => `Öffentliches Lockfile geladen (${file})`,
       githubGeneric: 'Öffentliches Lockfile geladen',
+      githubApi: 'GitHub API (Token, nur lesend)',
       other: (host: string) => `Anfrage an ${host || 'unbekannten Host'}`,
+    },
+  },
+  github: {
+    connectDialogAria: 'GitHub-Konto verbinden',
+    connectTitle: 'Mit GitHub verbinden',
+    connectedTitle: 'GitHub-Konto',
+    closeAria: 'GitHub-Dialog schließen',
+    tokenLabel: 'Personal Access Token',
+    tokenPlaceholder: 'github_pat_…',
+    tokenAria: 'GitHub Personal Access Token',
+    tokenEmptyError: 'Bitte einen GitHub Personal Access Token eingeben.',
+    connectButton: 'Verbinden',
+    connectingButton: 'Prüft…',
+    createTokenLink: 'Fine-grained Token auf GitHub erstellen',
+    permissionsTitle: 'Empfohlene Berechtigungen (nur lesend)',
+    permissionsBody:
+      'Verwenden Sie einen Fine-grained Personal Access Token mit nur lesendem Zugriff auf Contents und Metadata. Empfohlene Laufzeit: 7 Tage.',
+    storageNote:
+      'Wird nur für diesen Browser-Tab gespeichert (sessionStorage). Ausschließlich an api.github.com gesendet und beim Trennen oder Schließen des Tabs gelöscht.',
+    connectedAs: (login: string) => `Angemeldet als @${login}`,
+    openPickerButton: 'Repositories durchsuchen',
+    disconnectButton: 'Trennen',
+    pickerDialogAria: 'GitHub-Repository öffnen',
+    pickerTitle: 'GitHub-Repository öffnen',
+    pickerCloseAria: 'Repository-Auswahl schließen',
+    refreshAria: 'Repository-Liste aktualisieren',
+    refreshTitle: 'Repositories aktualisieren',
+    accountButtonAria: 'GitHub-Verbindung verwalten',
+    scopeGroupAria: 'Suchbereich für Repositories',
+    scopeMine: 'Meine Repos',
+    scopePublic: 'Öffentliche Suche',
+    searchMinePlaceholder: 'Eigene Repositories filtern…',
+    searchPublicPlaceholder: 'Öffentliche GitHub-Repositories suchen…',
+    searchAria: 'Repositories suchen',
+    searchClearAria: 'Suche leeren',
+    loadingRepos: 'Repositories werden geladen…',
+    searchingRepos: 'GitHub wird durchsucht…',
+    publicSearchPrompt:
+      'Repository-Name oder Eigentümer eingeben, um auf GitHub zu suchen.',
+    emptyMineTitle: 'Keine passenden Repositories',
+    emptyMineBody: 'Anderen Filter wählen oder die Liste aktualisieren.',
+    emptyMineNoneTitle: 'Keine Repositories gefunden',
+    emptyMineNoneBody:
+      'Prüfen Sie, ob der Token lesenden Zugriff auf Metadata und Contents für die gewünschten Repositories hat.',
+    emptyPublicTitle: 'Keine öffentlichen Repositories gefunden',
+    emptyPublicBody: 'Einen anderen Suchbegriff oder owner/repo eingeben.',
+    privateBadge: 'Privat',
+    updatedLabel: (date: string) => `Aktualisiert ${date}`,
+    backToRepos: 'Zurück zu den Repositories',
+    loadingLockfiles: 'Repository wird nach Lockfiles durchsucht…',
+    loadingFile: (path: string) => `${path} wird geladen…`,
+    emptyLockfilesTitle: 'Keine unterstützten Lockfiles gefunden',
+    emptyLockfilesBody:
+      'Auf diesem Branch wurden weder package-lock.json, pnpm-lock.yaml noch Cargo.lock gefunden.',
+    lockfilesFoundCount: (n: number) =>
+      `${n} ${n === 1 ? 'Lockfile' : 'Lockfiles'}`,
+    reposCount: (n: number) => `${n} ${n === 1 ? 'Repo' : 'Repos'}`,
+    footerNavigate: 'Auswählen',
+    footerSelect: 'Öffnen',
+    footerBack: 'Zurück',
+    reconnectButton: 'Token neu verbinden',
+    errors: {
+      unauthorized:
+        'Token wurde von GitHub abgelehnt (401). Prüfen Sie, ob er gültig und nicht abgelaufen ist.',
+      forbidden:
+        'Zugriff verweigert (403). Stellen Sie sicher, dass der Token lesende Rechte für Contents und Metadata besitzt.',
+      notFound:
+        'Repository oder Datei wurde nicht gefunden (404), oder der Token hat keinen Zugriff.',
+      rateLimited:
+        'GitHub-API-Rate-Limit erreicht. Bitte versuchen Sie es später erneut.',
+      rateLimitedAt: (time: string) =>
+        `GitHub-API-Rate-Limit erreicht. Bitte nach ${time} erneut versuchen.`,
+      network:
+        'Netzwerkfehler beim Kontaktieren von api.github.com. Verbindung prüfen und erneut versuchen.',
+      other: 'GitHub-API-Anfrage fehlgeschlagen. Bitte erneut versuchen.',
     },
   },
   toasts: {

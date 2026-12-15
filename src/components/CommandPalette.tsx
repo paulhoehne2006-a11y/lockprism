@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   FileCode2,
+  FolderGit2,
   GitCompareArrows,
   Keyboard,
   Network,
@@ -13,6 +14,7 @@ import {
   Table2,
   Tags,
 } from 'lucide-react';
+import type { GitHubUser } from '../core/github';
 import type { DependencyGraph, VulnerabilityFinding } from '../core/types';
 import { useT } from '../i18n';
 import { Badge, severityToBadgeTone, type BadgeTone } from './Badge';
@@ -36,6 +38,8 @@ export interface CommandPaletteProps {
   onDownloadVex: () => void;
   onOpenDiffDemo: () => void;
   onOpenShortcuts: () => void;
+  githubUser: GitHubUser | null;
+  onOpenGitHub: () => void;
 }
 
 type PaletteCategory = 'Views' | 'Actions' | 'Vulnerabilities' | 'Packages';
@@ -61,6 +65,7 @@ interface PaletteItem {
     | 'vex'
     | 'demo'
     | 'diff'
+    | 'github'
     | 'keys';
   run: () => void;
 }
@@ -105,6 +110,8 @@ export function CommandPalette({
   onDownloadVex,
   onOpenDiffDemo,
   onOpenShortcuts,
+  githubUser,
+  onOpenGitHub,
 }: CommandPaletteProps) {
   const { t } = useT();
   const [query, setQuery] = useState('');
@@ -253,6 +260,23 @@ export function CommandPalette({
     }
 
     items.push(
+      {
+        id: 'action:github',
+        category: 'Actions',
+        title: t.palette.actions.githubTitle,
+        subtitle: githubUser
+          ? t.palette.actions.githubSubConnected(githubUser.login)
+          : t.palette.actions.githubSubDisconnected,
+        keywords:
+          'github repo repository private public token pat browse open öffnen verbinden',
+        scoreBoost: 10,
+        icon: 'action',
+        subIcon: 'github',
+        run: () => {
+          onClose();
+          onOpenGitHub();
+        },
+      },
       {
         id: 'action:demo-npm',
         category: 'Actions',
@@ -405,6 +429,7 @@ export function CommandPalette({
     activeView,
     findings,
     findingsByPurl,
+    githubUser,
     graph,
     onClose,
     onDownloadSbom,
@@ -412,6 +437,7 @@ export function CommandPalette({
     onLoadDemo,
     onNavigateView,
     onOpenDiffDemo,
+    onOpenGitHub,
     onOpenShortcuts,
     onSelectNode,
     onTriggerDepsDevEnrich,
@@ -517,6 +543,8 @@ export function CommandPalette({
         return <Download className={cls} />;
       case 'diff':
         return <GitCompareArrows className={cls} />;
+      case 'github':
+        return <FolderGit2 className={cls} />;
       case 'keys':
         return <Keyboard className={cls} />;
       default:

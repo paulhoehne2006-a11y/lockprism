@@ -3,6 +3,7 @@ export type NetworkAuditPurpose =
   | 'osv-vuln'
   | 'deps-dev'
   | 'github-raw'
+  | 'github-api'
   | 'other';
 
 export interface NetworkAuditEntry {
@@ -64,6 +65,9 @@ function classifyPurpose(host: string, pathname: string): NetworkAuditPurpose {
   if (host === 'raw.githubusercontent.com') {
     return 'github-raw';
   }
+  if (host === 'api.github.com') {
+    return 'github-api';
+  }
   return 'other';
 }
 
@@ -108,6 +112,8 @@ function buildAuditNote(
         ? `Fetched public raw lockfile (${file})`
         : 'Fetched public raw lockfile';
     }
+    case 'github-api':
+      return 'GitHub API (token, read-only)';
     case 'other':
     default:
       return `Outbound request to ${host || 'unknown host'}`;

@@ -25,7 +25,7 @@ LockPrism operates with **zero backend server**:
 - **Raw lockfiles never leave your machine or browser.** All lockfile parsing, graph traversal, BSI auditing, CVSS v3.1 scoring, and CycloneDX serialization run locally in your browser Web Worker (or locally in Node 22+ via the CLI).
 - **Strict Content Security Policy ([`index.html`](index.html)):** production builds drop `'unsafe-inline'` from `script-src` via a `transformIndexHtml` plugin in [`vite.config.ts`](vite.config.ts); `style-src` keeps it for React Flow inline styles.
   - `object-src 'none'`, `base-uri 'self'`, `worker-src 'self' blob:`
-  - `connect-src 'self' https://api.osv.dev https://api.deps.dev https://raw.githubusercontent.com`
+  - `connect-src 'self' https://api.osv.dev https://api.deps.dev https://raw.githubusercontent.com https://api.github.com` (`api.github.com` only after you connect your own read-only GitHub token; avatars from `avatars.githubusercontent.com`)
 - **Explicit opt-in network calls only:** Loading a lockfile triggers **zero** network requests. External calls occur only when explicitly requested by the user or CLI flags:
   - `https://api.osv.dev/v1/querybatch` (chunked `<= 1000` PURLs) & `https://api.osv.dev/v1/vulns/{id}` (concurrency `<= 6`) — triggered only by clicking **Scan OSV.dev** or passing `--osv`.
   - `https://api.deps.dev/v3/...` — permitted by CSP for optional license/repository enrichment (never queried automatically).
@@ -100,6 +100,13 @@ npm run --silent cli -- audit package-lock.json \
   --out-vex artifacts/app.vex.json \
   --json
 ```
+
+---
+
+## GitHub
+
+- **GitHub Action:** Run the CLI directly in GitHub Actions with job summaries and separate CycloneDX 1.6 SBOM/VEX artifact uploads via `paulhoehne2006-a11y/lockprism@main`. See [docs/github-action.md](docs/github-action.md) (EN/DE) for setup, inputs, and exit codes.
+- **Browser GitHub Integration:** Alongside public read-only lockfile fetches via `raw.githubusercontent.com`, the browser UI supports an optional, read-only `api.github.com` integration using your own GitHub token to browse repositories and load lockfiles. The token stays in `sessionStorage` only, is sent exclusively to `api.github.com`, and is cleared on sign-out.
 
 ---
 
