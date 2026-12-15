@@ -17,6 +17,7 @@ import type {
   OsvScanResult,
 } from './core/types';
 import { fetchPublicGitHubLockfile } from './core/parsers/githubRawLoader';
+import type { GitHubUser } from './core/github';
 import { scanOsvVulnerabilities } from './core/security/osvClient';
 import {
   applyDepsDevEnrichment,
@@ -50,6 +51,9 @@ import {
 } from './components/CommandPalette';
 import { ToastStack, type ToastItem } from './components/ToastStack';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { useGitHubSession } from './components/useGitHubSession';
+import { GitHubConnectDialog } from './components/GitHubConnectDialog';
+import { GitHubRepoPicker } from './components/GitHubRepoPicker';
 import {
   createTrackedFetch,
   type NetworkAuditEntry,
@@ -118,6 +122,9 @@ export default function App() {
 
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isGitHubConnectOpen, setIsGitHubConnectOpen] = useState(false);
+  const [isGitHubPickerOpen, setIsGitHubPickerOpen] = useState(false);
+  const openPickerAfterConnectRef = useRef(false);
   const [isWindowDragging, setIsWindowDragging] = useState(false);
   const dragDepthRef = useRef(0);
 
@@ -209,6 +216,9 @@ export default function App() {
       }),
     [],
   );
+
+  const github = useGitHubSession(trackedFetch);
+  const { disconnect: disconnectGitHub } = github;
 
   const resetRemoteLookups = useCallback(() => {
     if (osvAbortRef.current) {
@@ -602,17 +612,101 @@ export default function App() {
     setAutoLoadDiffDemoToken((prev) => prev + 1);
   }, []);
 
+  const handleOpenGitHub = useCallback(() => {
+    setIsPaletteOpen(false);
+    setIsShortcutsOpen(false);
+    if (github.user && github.token) {
+      setIsGitHubConnectOpen(false);
+      setIsGitHubPickerOpen(true);
+    } else {
+      openPickerAfterConnectRef.current = true;
+      setIsGitHubPickerOpen(false);
+      setIsGitHubConnectOpen(true);
+    }
+  }, [github.token, github.user]);
+
+  const handleOpenGitHubPicker = useCallback(() => {
+    setIsPaletteOpen(false);
+    setIsShortcutsOpen(false);
+    setIsGitHubConnectOpen(false);
+    if (github.user && github.token) {
+      setIsGitHubPickerOpen(true);
+    } else {
+      openPickerAfterConnectRef.current = true;
+      setIsGitHubConnectOpen(true);
+    }
+  }, [github.token, github.user]);
+
+  const handleOpenGitHubAccount = useCallback(() => {
+    openPickerAfterConnectRef.current = false;
+    setIsGitHubPickerOpen(false);
+    setIsGitHubConnectOpen(true);
+  }, []);
+
+  const handleGitHubConnected = useCallback(
+    (viewer: GitHubUser) => {
+      pushToast(
+        t.app.toasts.githubConnectedTitle(viewer.login),
+        undefined,
+        'success',
+      );
+      if (openPickerAfterConnectRef.current) {
+        openPickerAfterConnectRef.current = false;
+        setIsGitHubConnectOpen(false);
+        setIsGitHubPickerOpen(true);
+      }
+    },
+    [pushToast, t],
+  );
+
+  const handleDisconnectGitHub = useCallback(() => {
+    openPickerAfterConnectRef.current = false;
+    disconnectGitHub();
+    setIsGitHubPickerOpen(false);
+    setIsGitHubConnectOpen(false);
+    pushToast(
+      t.app.toasts.githubDisconnectedTitle,
+      t.app.toasts.githubDisconnectedDetail,
+      'neutral',
+    );
+  }, [disconnectGitHub, pushToast, t]);
+
+  const handleGitHubUnauthorized = useCallback(() => {
+    disconnectGitHub();
+    setIsGitHubPickerOpen(false);
+    openPickerAfterConnectRef.current = true;
+    setIsGitHubConnectOpen(true);
+  }, [disconnectGitHub]);
+
+  const handleSelectGitHubLockfile = useCallback(
+    (content: string, filename: string, label: string) => {
+      setIsGitHubPickerOpen(false);
+      void runAnalysis(content, filename, label);
+    },
+    [runAnalysis],
+  );
+
   // Global keyboard shortcuts (⌘K/Ctrl+K, 1-5, ?, Escape)
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setIsShortcutsOpen(false);
+        setIsGitHubConnectOpen(false);
+        setIsGitHubPickerOpen(false);
         setIsPaletteOpen((prev) => !prev);
         return;
       }
 
       if (event.key === 'Escape') {
+        if (isGitHubPickerOpen) {
+          setIsGitHubPickerOpen(false);
+          return;
+        }
+        if (isGitHubConnectOpen) {
+          setIsGitHubConnectOpen(false);
+          return;
+        }
         if (isPaletteOpen) {
           setIsPaletteOpen(false);
           return;
@@ -630,6 +724,7 @@ export default function App() {
 
       if (isEditableElement(event.target)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isGitHubConnectOpen || isGitHubPickerOpen) return;
 
       if (event.key === '?') {
         event.preventDefault();
@@ -657,7 +752,14 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [graph, isPaletteOpen, isShortcutsOpen, selectedNodeId]);
+  }, [
+    graph,
+    isGitHubConnectOpen,
+    isGitHubPickerOpen,
+    isPaletteOpen,
+    isShortcutsOpen,
+    selectedNodeId,
+  ]);
 
   // Global window file drag-and-drop overlay
   useEffect(() => {
@@ -744,6 +846,8 @@ export default function App() {
         onReturnWelcome={handleReturnWelcome}
         onOpenCommandPalette={() => {
           setIsShortcutsOpen(false);
+          setIsGitHubConnectOpen(false);
+          setIsGitHubPickerOpen(false);
           setIsPaletteOpen(true);
         }}
         onNavigateView={handleNavigateView}
@@ -756,6 +860,9 @@ export default function App() {
         onAbortDepsDevEnrich={handleAbortDepsDevEnrich}
         onDownloadSbom={handleDownloadSbom}
         onDownloadVex={handleDownloadVex}
+        githubUser={github.user}
+        onOpenGitHubPicker={handleOpenGitHubPicker}
+        onDisconnectGitHub={handleDisconnectGitHub}
       />
 
       {/* Inline Notification Strip (workbench or diff) */}
@@ -854,6 +961,8 @@ export default function App() {
             onLoadDemo={handleLoadDemo}
             onLoadGitHub={handleLoadGitHub}
             onOpenDiffDemo={handleOpenDiffDemo}
+            githubUser={github.user}
+            onOpenGitHub={handleOpenGitHub}
           />
         </main>
       ) : (
@@ -1200,7 +1309,42 @@ export default function App() {
           setIsPaletteOpen(false);
           setIsShortcutsOpen(true);
         }}
+        githubUser={github.user}
+        onOpenGitHub={handleOpenGitHub}
       />
+
+      {/* GitHub Connect & Repository Picker Modals */}
+      <GitHubConnectDialog
+        isOpen={isGitHubConnectOpen}
+        onClose={() => setIsGitHubConnectOpen(false)}
+        user={github.user}
+        isConnecting={github.isConnecting}
+        authError={github.authError}
+        onClearAuthError={github.clearAuthError}
+        onConnect={github.connect}
+        onDisconnect={handleDisconnectGitHub}
+        onConnected={handleGitHubConnected}
+        onOpenRepoPicker={handleOpenGitHubPicker}
+      />
+
+      {github.user && github.token && (
+        <GitHubRepoPicker
+          isOpen={isGitHubPickerOpen}
+          onClose={() => setIsGitHubPickerOpen(false)}
+          token={github.token}
+          user={github.user}
+          fetchImpl={trackedFetch}
+          repos={github.repos}
+          hasLoadedRepos={github.hasLoadedRepos}
+          isLoadingRepos={github.isLoadingRepos}
+          reposError={github.reposError}
+          onLoadRepos={github.loadViewerRepos}
+          onSelectLockfile={handleSelectGitHubLockfile}
+          onOpenAccount={handleOpenGitHubAccount}
+          onDisconnect={handleDisconnectGitHub}
+          onUnauthorized={handleGitHubUnauthorized}
+        />
+      )}
 
       {/* Keyboard Shortcuts Modal */}
       <ShortcutsModal

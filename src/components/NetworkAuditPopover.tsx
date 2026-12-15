@@ -55,6 +55,8 @@ function formatEntryNote(entry: NetworkAuditEntry, t: Messages): string {
         ? t.network.notes.githubFile(file)
         : t.network.notes.githubGeneric;
     }
+    case 'github-api':
+      return t.network.notes.githubApi;
     case 'other':
     default:
       return t.network.notes.other(entry.host);
@@ -207,7 +209,7 @@ export function NetworkAuditPopover({
                 {t.network.allowedHostsLabel}
               </span>
               <span className="text-right font-mono text-[10px] leading-relaxed text-[#717887]">
-                api.osv.dev · api.deps.dev · raw.githubusercontent.com
+                api.osv.dev · api.deps.dev · raw.githubusercontent.com · api.github.com
               </span>
             </div>
           </div>

@@ -1,0 +1,23 @@
+name: LockPrism Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Run LockPrism Audit
+        uses: ./
+        with:
+          osv: 'true'
+          fail-on: 'critical'
+          upload-artifacts: 'true'
