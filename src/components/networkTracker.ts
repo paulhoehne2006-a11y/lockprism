@@ -4,7 +4,13 @@ export type NetworkAuditPurpose =
   | 'deps-dev'
   | 'github-raw'
   | 'github-api'
+  | 'github-auth'
   | 'other';
+
+export interface TrackedFetchOptions {
+  /** Exact origin (e.g. `https://lockprism-auth.example.workers.dev`) of the configured auth worker. */
+  authWorkerOrigin?: string;
+}
 
 export interface NetworkAuditEntry {
   id: string;
@@ -54,7 +60,24 @@ function measurePayloadBytes(init?: RequestInit): number {
   return 0;
 }
 
-function classifyPurpose(host: string, pathname: string): NetworkAuditPurpose {
+function normalizeOrigin(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    return new URL(raw).origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function classifyPurpose(
+  origin: string,
+  host: string,
+  pathname: string,
+  authWorkerOrigin: string | null,
+): NetworkAuditPurpose {
+  if (authWorkerOrigin && origin === authWorkerOrigin) {
+    return 'github-auth';
+  }
   if (host === 'api.osv.dev') {
     if (pathname.startsWith('/v1/querybatch')) return 'osv-querybatch';
     if (pathname.startsWith('/v1/vulns')) return 'osv-vuln';
@@ -114,6 +137,8 @@ function buildAuditNote(
     }
     case 'github-api':
       return 'GitHub API (token, read-only)';
+    case 'github-auth':
+      return 'GitHub login code exchange';
     case 'other':
     default:
       return `Outbound request to ${host || 'unknown host'}`;
@@ -143,11 +168,13 @@ function nowMs(): number {
 export function createTrackedFetch(
   onEntry: (entry: NetworkAuditEntry) => void,
   baseFetch?: typeof fetch,
+  options?: TrackedFetchOptions,
 ): typeof fetch {
   const resolvedFetch: typeof fetch =
     baseFetch ??
     ((input: RequestInfo | URL, init?: RequestInit) =>
       globalThis.fetch(input, init));
+  const authWorkerOrigin = normalizeOrigin(options?.authWorkerOrigin);
 
   return async function trackedFetch(
     input: RequestInfo | URL,
@@ -157,19 +184,21 @@ export function createTrackedFetch(
     const method = resolveMethod(input, init);
     const payloadBytesSent = measurePayloadBytes(init);
 
+    let requestOrigin = '';
     let host = '';
     let pathname = url;
     try {
       const origin =
         typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
       const parsed = new URL(url, origin);
+      requestOrigin = parsed.origin.toLowerCase();
       host = parsed.hostname.toLowerCase();
       pathname = parsed.pathname;
     } catch {
       // Keep fallback pathname
     }
 
-    const purpose = classifyPurpose(host, pathname);
+    const purpose = classifyPurpose(requestOrigin, host, pathname, authWorkerOrigin);
     const note = buildAuditNote(purpose, host, pathname, init);
     const start = nowMs();
 

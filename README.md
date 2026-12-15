@@ -20,12 +20,12 @@ LockPrism parses `package-lock.json` (lockfileVersion 2 & 3), `pnpm-lock.yaml` (
 
 ## Privacy & Network Trust Model
 
-LockPrism operates with **zero backend server**:
+LockPrism operates with **zero backend server**, with one optional exception: the stateless Cloudflare Worker in [`auth-worker/`](auth-worker/) that solely exchanges a GitHub App OAuth code (plus PKCE verifier) for a user-to-server access token. It stores nothing, logs no codes/tokens/secrets, drops `refresh_token`, accepts requests only from configured origins, and never sees lockfiles.
 
 - **Raw lockfiles never leave your machine or browser.** All lockfile parsing, graph traversal, BSI auditing, CVSS v3.1 scoring, and CycloneDX serialization run locally in your browser Web Worker (or locally in Node 22+ via the CLI).
 - **Strict Content Security Policy ([`index.html`](index.html)):** production builds drop `'unsafe-inline'` from `script-src` via a `transformIndexHtml` plugin in [`vite.config.ts`](vite.config.ts); `style-src` keeps it for React Flow inline styles.
   - `object-src 'none'`, `base-uri 'self'`, `worker-src 'self' blob:`
-  - `connect-src 'self' https://api.osv.dev https://api.deps.dev https://raw.githubusercontent.com https://api.github.com` (`api.github.com` only after you connect your own read-only GitHub token; avatars from `avatars.githubusercontent.com`)
+  - `connect-src 'self' https://api.osv.dev https://api.deps.dev https://raw.githubusercontent.com https://api.github.com` plus the optional bare origin configured via `VITE_AUTH_WORKER_ORIGIN` (validated and injected at build/dev time, stripped cleanly when unset). `api.github.com` is contacted only after you sign in with GitHub or connect a read-only token; avatars load from `avatars.githubusercontent.com`.
 - **Explicit opt-in network calls only:** Loading a lockfile triggers **zero** network requests. External calls occur only when explicitly requested by the user or CLI flags:
   - `https://api.osv.dev/v1/querybatch` (chunked `<= 1000` PURLs) & `https://api.osv.dev/v1/vulns/{id}` (concurrency `<= 6`) — triggered only by clicking **Scan OSV.dev** or passing `--osv`.
   - `https://api.deps.dev/v3/...` — permitted by CSP for optional license/repository enrichment (never queried automatically).
@@ -106,7 +106,8 @@ npm run --silent cli -- audit package-lock.json \
 ## GitHub
 
 - **GitHub Action:** Run the CLI directly in GitHub Actions with job summaries and separate CycloneDX 1.6 SBOM/VEX artifact uploads via `paulhoehne2006-a11y/lockprism@main`. See [docs/github-action.md](docs/github-action.md) (EN/DE) for setup, inputs, and exit codes.
-- **Browser GitHub Integration:** Alongside public read-only lockfile fetches via `raw.githubusercontent.com`, the browser UI supports an optional, read-only `api.github.com` integration using your own GitHub token to browse repositories and load lockfiles. The token stays in `sessionStorage` only, is sent exclusively to `api.github.com`, and is cleared on sign-out.
+- **Browser GitHub Integration:** Alongside public read-only lockfile fetches via `raw.githubusercontent.com`, the browser UI supports one-click **Sign in with GitHub** via a read-only GitHub App (`Contents: read`, `Metadata: read`) backed by the stateless Cloudflare Worker in [`auth-worker/`](auth-worker/), with a secondary collapsible **Advanced: use a personal token** fallback. Tokens stay in tab-scoped `sessionStorage` only, are sent exclusively to `api.github.com`, and are cleared on sign-out.
+  - **Setup & build variables:** When deploying with GitHub App sign-in enabled, follow [`auth-worker/README.md`](auth-worker/README.md) (EN/DE) and set the four public `VITE_*` build variables (`VITE_GITHUB_APP_CLIENT_ID`, `VITE_GITHUB_APP_SLUG`, `VITE_AUTH_WORKER_URL`, and `VITE_AUTH_WORKER_ORIGIN` — a bare `https://` origin injected into CSP `connect-src`). When unset, the sign-in button stays hidden and only the personal-token option is shown.
 
 ---
 

@@ -183,7 +183,9 @@ export const de = {
     githubMenuAria: 'GitHub-Kontomenü',
     githubSignedInAs: 'Bei GitHub angemeldet',
     githubChooseRepo: 'Repository auswählen…',
+    githubGrantAccess: 'Repositories freigeben',
     githubDisconnect: 'Trennen',
+    githubSignInShort: 'Anmelden',
   },
   welcome: {
     sectionAria: 'Lockfile in LockPrism öffnen',
@@ -208,6 +210,7 @@ export const de = {
     githubPasteLabel: 'Repository-Link einfügen',
     githubConnectLabel: 'Repositories durchsuchen',
     githubConnectHint: 'Unterstützt private Repos per Fine-grained PAT',
+    githubSignInHint: 'Nur lesender Zugriff auf Contents & Metadata',
     githubConnectButton: 'Mit GitHub verbinden',
     githubConnectedHint: (login: string) => `Verbunden als @${login}`,
     githubBrowseButton: 'Repositories durchsuchen',
@@ -608,7 +611,7 @@ export const de = {
       githubSubConnected: (login: string) =>
         `Private und öffentliche Repos als @${login} durchsuchen`,
       githubSubDisconnected:
-        'Nur lesenden GitHub-Token verbinden, um Repositories zu durchsuchen',
+        'Mit GitHub anmelden oder einen lesenden Token verbinden, um Repositories zu durchsuchen',
     },
     footerNavigate: 'Auswählen',
     footerExecute: 'Öffnen',
@@ -666,6 +669,7 @@ export const de = {
       githubFile: (file: string) => `Öffentliches Lockfile geladen (${file})`,
       githubGeneric: 'Öffentliches Lockfile geladen',
       githubApi: 'GitHub API (Token, nur lesend)',
+      githubAuth: 'GitHub-Anmeldecode-Austausch',
       other: (host: string) => `Anfrage an ${host || 'unbekannten Host'}`,
     },
   },
@@ -674,6 +678,14 @@ export const de = {
     connectTitle: 'Mit GitHub verbinden',
     connectedTitle: 'GitHub-Konto',
     closeAria: 'GitHub-Dialog schließen',
+    signInWithGitHub: 'Mit GitHub anmelden',
+    signingInWithGitHub: 'Anmeldung läuft…',
+    signInDescription:
+      'Melden Sie sich über die LockPrism GitHub App mit ausschließlich lesendem Zugriff auf Contents und Metadata an. Sie legen selbst fest, welche Repositories freigegeben werden.',
+    advancedUseToken: 'Erweitert: persönlichen Token verwenden',
+    manageAccessLink: 'Repository-Zugriff verwalten',
+    grantAccessButton: 'Repositories freigeben',
+    reloadReposButton: 'Neu laden',
     tokenLabel: 'Personal Access Token',
     tokenPlaceholder: 'github_pat_…',
     tokenAria: 'GitHub Personal Access Token',
@@ -711,6 +723,8 @@ export const de = {
     emptyMineNoneTitle: 'Keine Repositories gefunden',
     emptyMineNoneBody:
       'Prüfen Sie, ob der Token lesenden Zugriff auf Metadata und Contents für die gewünschten Repositories hat.',
+    emptyAppNoneBody:
+      'Es wurden noch keine Repositories für LockPrism freigegeben. Geben Sie auf GitHub lesenden Zugriff für ein oder mehrere Repositories frei und klicken Sie auf Neu laden.',
     emptyPublicTitle: 'Keine öffentlichen Repositories gefunden',
     emptyPublicBody: 'Einen anderen Suchbegriff oder owner/repo eingeben.',
     privateBadge: 'Privat',
@@ -742,6 +756,19 @@ export const de = {
       network:
         'Netzwerkfehler beim Kontaktieren von api.github.com. Verbindung prüfen und erneut versuchen.',
       other: 'GitHub-API-Anfrage fehlgeschlagen. Bitte erneut versuchen.',
+    },
+    oauthErrors: {
+      accessDeniedTitle: 'GitHub-Anmeldung abgebrochen',
+      accessDeniedDetail: 'Die Autorisierung wurde auf GitHub abgebrochen.',
+      stateMismatchTitle: 'GitHub-Anmeldung konnte nicht geprüft werden',
+      stateMismatchDetail:
+        'Der Anmeldestatus passte nicht zu diesem Browser-Tab. Bitte erneut auf „Mit GitHub anmelden“ klicken.',
+      exchangeFailedTitle: 'GitHub-Anmeldung fehlgeschlagen',
+      exchangeFailedDetail:
+        'Die Anmeldung bei GitHub konnte nicht abgeschlossen werden. Bitte erneut versuchen.',
+      genericTitle: 'Fehler bei der GitHub-Anmeldung',
+      genericDetail:
+        'Bei der GitHub-Anmeldung ist ein unerwarteter Fehler aufgetreten. Bitte erneut versuchen.',
     },
   },
   toasts: {

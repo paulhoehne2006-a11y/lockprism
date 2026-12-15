@@ -1,0 +1,10 @@
+name = "lockprism-auth"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://paulhoehne2006-a11y.github.io,http://localhost:5173"
+GITHUB_CLIENT_ID = ""
+
+# Set GITHUB_CLIENT_SECRET as an encrypted Worker secret (never commit it here):
+#   npx wrangler secret put GITHUB_CLIENT_SECRET

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  ExternalLink,
   FileCode2,
   FolderGit2,
   GitBranch,
@@ -14,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildGitHubAppInstallUrl,
   createGitHubClient,
   type GitHubLockfileHit,
   type GitHubRepoSummary,
@@ -48,6 +50,8 @@ export interface GitHubRepoPickerProps {
   onOpenAccount: () => void;
   onDisconnect: () => void;
   onUnauthorized: () => void;
+  appSlug?: string | null;
+  isAppSession?: boolean;
 }
 
 function formatPushedDate(iso: string, locale: string): string | null {
@@ -78,8 +82,14 @@ export function GitHubRepoPicker({
   onOpenAccount,
   onDisconnect,
   onUnauthorized,
+  appSlug = null,
+  isAppSession = false,
 }: GitHubRepoPickerProps) {
   const { t, locale } = useT();
+  const appInstallUrl = useMemo(
+    () => (appSlug ? buildGitHubAppInstallUrl(appSlug) : null),
+    [appSlug],
+  );
 
   const [scope, setScope] = useState<RepoScope>('mine');
   const [query, setQuery] = useState('');
@@ -660,11 +670,41 @@ export function GitHubRepoPicker({
                     {scope === 'mine'
                       ? trimmedQuery
                         ? t.github.emptyMineBody
-                        : t.github.emptyMineNoneBody
+                        : isAppSession && appInstallUrl && hasLoadedRepos
+                          ? t.github.emptyAppNoneBody
+                          : t.github.emptyMineNoneBody
                       : hasSearchedPublic
                         ? t.github.emptyPublicBody
                         : ''}
                   </p>
+                  {scope === 'mine' &&
+                    !trimmedQuery &&
+                    hasLoadedRepos &&
+                    isAppSession &&
+                    appInstallUrl && (
+                      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                        <a
+                          href={appInstallUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-[#f3f4f6] px-3.5 text-xs font-semibold text-[#090a0d] transition hover:bg-white"
+                        >
+                          <span>{t.github.grantAccessButton}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0" />
+                        </a>
+                        <button
+                          type="button"
+                          disabled={isLoadingRepos}
+                          onClick={() => void onLoadRepos(true)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#191d26] px-3 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.18] hover:text-[#f3f4f6] disabled:opacity-45"
+                        >
+                          <RefreshCw
+                            className={`h-3 w-3 shrink-0 ${isLoadingRepos ? 'animate-spin text-[#26b5a4]' : ''}`}
+                          />
+                          <span>{t.github.reloadReposButton}</span>
+                        </button>
+                      </div>
+                    )}
                 </div>
               ) : (
                 <div className="p-1.5">

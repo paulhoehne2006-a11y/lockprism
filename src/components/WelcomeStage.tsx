@@ -6,6 +6,7 @@ import {
   FolderGit2,
   GitBranch,
   GitCompareArrows,
+  Github,
   KeyRound,
   Loader2,
   Lock,
@@ -31,6 +32,10 @@ export interface WelcomeStageProps {
   onOpenDiffDemo: () => void;
   githubUser: GitHubUser | null;
   onOpenGitHub: () => void;
+  isGitHubOAuthEnabled?: boolean;
+  isExchangingGitHubOAuth?: boolean;
+  onStartGitHubOAuth?: () => void;
+  onOpenGitHubToken?: () => void;
 }
 
 export function WelcomeStage({
@@ -44,6 +49,10 @@ export function WelcomeStage({
   onOpenDiffDemo,
   githubUser,
   onOpenGitHub,
+  isGitHubOAuthEnabled = false,
+  isExchangingGitHubOAuth = false,
+  onStartGitHubOAuth,
+  onOpenGitHubToken,
 }: WelcomeStageProps) {
   const { t } = useT();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -268,40 +277,75 @@ export function WelcomeStage({
                 </div>
               </form>
 
-              {/* Option 2: Connect token / Browse repositories */}
-              <div className="flex flex-col gap-2.5 border-t border-white/[0.06] pt-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#d1d5db]">
-                    {t.welcome.githubConnectLabel}
-                  </p>
-                  <p className="mt-0.5 truncate text-[11px] text-[#717887]">
-                    {githubUser
-                      ? t.welcome.githubConnectedHint(githubUser.login)
-                      : t.welcome.githubConnectHint}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={onOpenGitHub}
-                  className={`inline-flex h-9 w-full shrink-0 items-center justify-center gap-1.5 rounded-[6px] border px-3.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto ${
-                    githubUser
-                      ? 'border-[#26b5a4]/35 bg-[#26b5a4]/10 text-[#62d4c5] hover:border-[#26b5a4]/55 hover:bg-[#26b5a4]/16'
-                      : 'border-white/[0.12] bg-[#13161d] text-[#f3f4f6] hover:border-white/[0.22] hover:bg-[#191d26]'
-                  }`}
-                >
+              {/* Option 2: Sign in with GitHub / Connect token / Browse repositories */}
+              <div className="space-y-2 border-t border-white/[0.06] pt-3">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-[#d1d5db]">
+                      {t.welcome.githubConnectLabel}
+                    </p>
+                    <p className="mt-0.5 truncate text-[11px] text-[#717887]">
+                      {githubUser
+                        ? t.welcome.githubConnectedHint(githubUser.login)
+                        : isGitHubOAuthEnabled && onStartGitHubOAuth
+                          ? t.welcome.githubSignInHint
+                          : t.welcome.githubConnectHint}
+                    </p>
+                  </div>
                   {githubUser ? (
-                    <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={onOpenGitHub}
+                      className="inline-flex h-9 w-full shrink-0 items-center justify-center gap-1.5 rounded-[6px] border border-[#26b5a4]/35 bg-[#26b5a4]/10 px-3.5 text-xs font-medium text-[#62d4c5] transition hover:border-[#26b5a4]/55 hover:bg-[#26b5a4]/16 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                    >
                       <FolderGit2 className="h-3.5 w-3.5 shrink-0" />
                       <span>{t.welcome.githubBrowseButton}</span>
-                    </>
+                    </button>
+                  ) : isGitHubOAuthEnabled && onStartGitHubOAuth ? (
+                    <button
+                      type="button"
+                      disabled={busy || isExchangingGitHubOAuth}
+                      onClick={onStartGitHubOAuth}
+                      className="inline-flex h-9 w-full shrink-0 items-center justify-center gap-2 rounded-[6px] border border-[#26b5a4]/40 bg-[#26b5a4]/12 px-3.5 text-xs font-semibold text-[#62d4c5] transition hover:border-[#26b5a4]/60 hover:bg-[#26b5a4]/18 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                    >
+                      {isExchangingGitHubOAuth ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                          <span>{t.github.signingInWithGitHub}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Github className="h-3.5 w-3.5 shrink-0" />
+                          <span>{t.github.signInWithGitHub}</span>
+                        </>
+                      )}
+                    </button>
                   ) : (
-                    <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={onOpenGitHub}
+                      className="inline-flex h-9 w-full shrink-0 items-center justify-center gap-1.5 rounded-[6px] border border-white/[0.12] bg-[#13161d] px-3.5 text-xs font-medium text-[#f3f4f6] transition hover:border-white/[0.22] hover:bg-[#191d26] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                    >
                       <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#9ca3af]" />
                       <span>{t.welcome.githubConnectButton}</span>
-                    </>
+                    </button>
                   )}
-                </button>
+                </div>
+
+                {!githubUser && isGitHubOAuthEnabled && onStartGitHubOAuth && (
+                  <div className="flex justify-start sm:justify-end">
+                    <button
+                      type="button"
+                      disabled={busy || isExchangingGitHubOAuth}
+                      onClick={onOpenGitHubToken ?? onOpenGitHub}
+                      className="rounded-[4px] text-[11px] text-[#717887] underline-offset-2 transition hover:text-[#d1d5db] hover:underline disabled:opacity-50"
+                    >
+                      {t.github.advancedUseToken}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
