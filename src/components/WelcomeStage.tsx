@@ -1,17 +1,18 @@
 import { useRef, useState, type DragEvent, type FormEvent } from 'react';
 import {
   AlertCircle,
-  ArrowRight,
-  Command,
+  FileCheck2,
   FileCode2,
   GitBranch,
   GitCompareArrows,
   Loader2,
+  Lock,
+  Route,
   ShieldAlert,
   Upload,
   X,
 } from 'lucide-react';
-import { BrandMark } from './BrandMark';
+import { useT } from '../i18n';
 
 export type DemoKind = 'npm' | 'pnpm' | 'cargo';
 
@@ -24,64 +25,7 @@ export interface WelcomeStageProps {
   onLoadDemo: (kind: DemoKind) => void;
   onLoadGitHub: (repoInput: string) => void;
   onOpenDiffDemo: () => void;
-  onOpenCommandPalette: () => void;
 }
-
-interface PreviewNodeSpec {
-  id: string;
-  name: string;
-  version: string;
-  depthLabel: string;
-  role: string;
-  license: string;
-  sha512Prefix: string;
-  advisoryNote: string;
-  isTarget?: boolean;
-}
-
-const PREVIEW_NODES: PreviewNodeSpec[] = [
-  {
-    id: 'root',
-    name: 'lockprism-demo-api',
-    version: '1.4.0',
-    depthLabel: 'Root · Importer',
-    role: 'Application entry point (npm lockfileVersion 3)',
-    license: 'MIT',
-    sha512Prefix: 'packages[""] root manifest',
-    advisoryNote: '3 direct dependencies · 14 resolved packages',
-  },
-  {
-    id: 'archiver',
-    name: 'archiver',
-    version: '5.3.2',
-    depthLabel: 'Depth 1 · Direct',
-    role: 'Direct runtime dependency',
-    license: 'MIT',
-    sha512Prefix: 'sha512-64Ku0HGRZ2m4cju/LbfEJb/+…',
-    advisoryNote: 'Depends on async@^2.6.4 and make-dir@^3.1.0',
-  },
-  {
-    id: 'async',
-    name: 'async',
-    version: '2.6.4',
-    depthLabel: 'Depth 2 · Transitive',
-    role: 'Transitive bridge node',
-    license: 'MIT',
-    sha512Prefix: 'sha512-q2ROiwZNcnUhoKlI6aPkb26m…',
-    advisoryNote: 'Pulls vulnerable transitive lodash@^4.17.14',
-  },
-  {
-    id: 'lodash',
-    name: 'lodash',
-    version: '4.17.15',
-    depthLabel: 'Depth 3 · Reachable',
-    role: 'Transitive leaf on shortest attack path',
-    license: 'MIT',
-    sha512Prefix: 'sha512-ToeXldQetrktNSLQPuNpi//U…',
-    advisoryNote: 'Known prototype pollution target (verify via OSV.dev)',
-    isTarget: true,
-  },
-];
 
 export function WelcomeStage({
   isAnalyzing,
@@ -92,15 +36,11 @@ export function WelcomeStage({
   onLoadDemo,
   onLoadGitHub,
   onOpenDiffDemo,
-  onOpenCommandPalette,
 }: WelcomeStageProps) {
+  const { t } = useT();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [repoInput, setRepoInput] = useState('');
-  const [activePreviewId, setActivePreviewId] = useState<string>('lodash');
-
-  const activePreviewNode =
-    PREVIEW_NODES.find((n) => n.id === activePreviewId) ?? PREVIEW_NODES[3]!;
 
   const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -136,371 +76,250 @@ export function WelcomeStage({
 
   const busy = isAnalyzing || isFetchingGitHub;
 
+  const steps = [
+    {
+      index: '01',
+      icon: FileCode2,
+      title: t.welcome.steps.parseTitle,
+      description: t.welcome.steps.parseDesc,
+    },
+    {
+      index: '02',
+      icon: Route,
+      title: t.welcome.steps.pathsTitle,
+      description: t.welcome.steps.pathsDesc,
+    },
+    {
+      index: '03',
+      icon: ShieldAlert,
+      title: t.welcome.steps.scoringTitle,
+      description: t.welcome.steps.scoringDesc,
+    },
+    {
+      index: '04',
+      icon: FileCheck2,
+      title: t.welcome.steps.exportTitle,
+      description: t.welcome.steps.exportDesc,
+    },
+  ];
+
   return (
     <section
-      aria-label="LockPrism Workbench Entry"
-      className="mx-auto flex min-h-[calc(100vh-7.5rem)] max-w-[1380px] flex-col justify-between gap-8 py-4 sm:py-6"
+      aria-label={t.welcome.sectionAria}
+      className="mx-auto flex min-h-full w-full max-w-[1040px] flex-col justify-center gap-12 px-4 py-10 sm:px-6 sm:py-12 lg:gap-14 lg:px-8 lg:py-14"
     >
-      {/* Asymmetric 12-column editorial workbench */}
-      <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
-        {/* Left 7 columns: Typography, Precision Drop/GitHub Surface, Demo Row */}
-        <div className="space-y-5 lg:col-span-7">
-          <div className="flex items-center gap-2.5">
-            <BrandMark size={20} />
-            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#9ca3af]">
-              Local-First Supply Chain Workbench · BSI TR-03183-2 v2.1.0
-            </span>
-          </div>
+      {/* Centered Hero + Primary Drop Zone */}
+      <div className="mx-auto flex w-full max-w-[660px] flex-col items-center text-center">
+        <p className="text-xs font-medium text-[#9ca3af]">{t.welcome.eyebrow}</p>
 
-          <div className="space-y-3">
-            <h1 className="font-display text-[30px] font-semibold leading-[1.06] tracking-[-0.035em] text-[#f4f5f7] sm:text-[42px] lg:text-[46px]">
-              Trace every lockfile path. Prove SBOM compliance.
-            </h1>
-            <p className="max-w-xl text-sm leading-relaxed text-[#9ca3af] sm:text-[15px]">
-              Parse <code className="text-[#f4f5f7]">package-lock.json</code>,{' '}
-              <code className="text-[#f4f5f7]">pnpm-lock.yaml</code> v9, and{' '}
-              <code className="text-[#f4f5f7]">Cargo.lock</code> inside a
-              dedicated Web Worker. Compute shortest attack paths, score advisories
-              with deterministic FIRST CVSS v3.1, and export separated CycloneDX 1.6
-              SBOM &amp; VEX artifacts.
-            </p>
-          </div>
+        <h1 className="mt-3 font-display text-[30px] font-semibold leading-[1.1] tracking-[-0.03em] text-[#f3f4f6] sm:text-[40px] lg:text-[44px]">
+          {t.welcome.headline}
+        </h1>
 
-          {errorMessage && (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-lg border border-white/[0.1] bg-[#12151c] px-3.5 py-2.5 text-xs hairline-top"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#f43f5e]" />
-              <div className="min-w-0 flex-1">
-                <p className="font-medium text-[#fda4af]">
-                  Unable to load lockfile
-                </p>
-                <p className="mt-0.5 break-words text-[11px] text-[#9ca3af]">
-                  {errorMessage}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onDismissError}
-                aria-label="Dismiss error"
-                className="rounded p-1 text-[#6b7280] transition hover:bg-white/[0.06] hover:text-[#f4f5f7]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
+        <p className="mt-3.5 max-w-[560px] text-sm leading-relaxed text-[#9ca3af] sm:text-[15px]">
+          {t.welcome.subline}
+        </p>
 
-          {/* Precision Drop & GitHub Load Surface */}
+        {errorMessage && (
           <div
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            className={`surface-grain hairline-top rounded-xl border transition ${
-              isDragging
-                ? 'border-[#2dd4bf]/60 bg-[#181c26]'
-                : 'border-white/[0.08] bg-[#12151c]'
-            }`}
+            role="alert"
+            className="mt-6 flex w-full items-start gap-2.5 rounded-[8px] border border-[#dc4c64]/30 bg-[#181014] px-3.5 py-2.5 text-left text-xs"
           >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,.yaml,.yml,.lock"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  onFileSelected(file);
-                  e.target.value = '';
-                }
-              }}
-            />
-
-            <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#0d0f14] text-[#f4f5f7]">
-                  {isAnalyzing ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-[#2dd4bf]" />
-                  ) : (
-                    <Upload className="h-4 w-4" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#f4f5f7]">
-                    {isAnalyzing
-                      ? 'Parsing lockfile inside Web Worker…'
-                      : 'Drop a lockfile here or browse local disk'}
-                  </p>
-                  <p className="mt-0.5 truncate font-mono text-[11px] text-[#6b7280]">
-                    package-lock.json (v2/v3) · pnpm-lock.yaml (v9) · Cargo.lock
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-[#f4f5f7] px-3.5 py-2 text-xs font-semibold text-[#08090c] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <FileCode2 className="h-3.5 w-3.5" />
-                <span>Select Lockfile</span>
-              </button>
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#dc4c64]" />
+            <div className="min-w-0 flex-1">
+              <p className="font-medium text-[#f18f9f]">{t.welcome.errorTitle}</p>
+              <p className="mt-0.5 break-words text-[#d1d5db]">{errorMessage}</p>
             </div>
-
-            <form
-              onSubmit={handleGitHubSubmit}
-              className="flex flex-col gap-2 border-t border-white/[0.08] bg-[#0d0f14]/60 px-4 py-3 sm:flex-row sm:items-center"
+            <button
+              type="button"
+              onClick={onDismissError}
+              aria-label={t.welcome.dismissErrorAria}
+              className="rounded-[6px] p-1 text-[#9ca3af] transition hover:bg-white/[0.06] hover:text-[#f3f4f6]"
             >
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                <GitBranch className="h-3.5 w-3.5 shrink-0 text-[#6b7280]" />
-                <input
-                  type="text"
-                  value={repoInput}
-                  onChange={(e) => setRepoInput(e.target.value)}
-                  placeholder="Load public GitHub repo (e.g. expressjs/express or owner/repo@branch)"
-                  aria-label="Public GitHub repository"
-                  disabled={busy}
-                  className="w-full bg-transparent font-mono text-xs text-[#f4f5f7] placeholder:text-[#6b7280] focus:outline-none disabled:opacity-50"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={busy || repoInput.trim().length === 0}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-white/[0.1] bg-[#181c26] px-3 py-1.5 text-xs font-medium text-[#f4f5f7] transition hover:border-white/[0.2] hover:bg-[#1e2330] disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {isFetchingGitHub ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2dd4bf]" />
-                    <span>Fetching…</span>
-                  </>
-                ) : (
-                  <span>Fetch Raw</span>
-                )}
-              </button>
-            </form>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Primary Upload / Drop Zone */}
+        <div
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={`mt-8 w-full rounded-[8px] border border-dashed px-6 py-9 transition sm:px-10 sm:py-11 ${
+            isDragging
+              ? 'border-[#26b5a4] bg-[#131d1d]'
+              : 'border-white/[0.15] bg-[#13161d] hover:border-white/[0.24]'
+          }`}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,.yaml,.yml,.lock"
+            aria-label={t.welcome.fileInputAria}
+            className="sr-only"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                onFileSelected(file);
+                e.target.value = '';
+              }
+            }}
+          />
+
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-[6px] border border-white/[0.1] bg-[#0e1015] text-[#f3f4f6]">
+            {isAnalyzing ? (
+              <Loader2 className="h-5 w-5 animate-spin text-[#26b5a4]" />
+            ) : (
+              <Upload className="h-5 w-5 text-[#9ca3af]" />
+            )}
           </div>
 
-          {/* 1-click Live Demos + Command Palette hint */}
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <span className="mr-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b7280]">
-              Fixtures:
-            </span>
+          <p className="mt-4 text-sm font-medium text-[#f3f4f6]">
+            {isAnalyzing
+              ? t.welcome.dropBusyTitle
+              : isDragging
+                ? t.welcome.dropActiveTitle
+                : t.welcome.dropTitle}
+          </p>
+
+          <p className="mt-1.5 font-mono text-xs text-[#717887]">
+            {t.welcome.dropFormats}
+          </p>
+
+          <div className="mt-5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex h-9 items-center justify-center gap-2 rounded-[6px] bg-[#f3f4f6] px-4 text-xs font-semibold text-[#090a0d] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>{t.welcome.selectButton}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Secondary Actions: GitHub Fetch & Example Lockfiles */}
+        <div className="mt-5 w-full space-y-4">
+          <form
+            onSubmit={handleGitHubSubmit}
+            className="flex flex-col gap-2 sm:flex-row sm:items-center"
+          >
+            <div className="relative min-w-0 flex-1">
+              <GitBranch className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#717887]" />
+              <input
+                type="text"
+                value={repoInput}
+                onChange={(e) => setRepoInput(e.target.value)}
+                placeholder={t.welcome.githubPlaceholder}
+                aria-label={t.welcome.githubAria}
+                data-focus-ring="inset"
+                disabled={busy}
+                className="h-9 w-full rounded-[6px] border border-white/[0.08] bg-[#0e1015] pl-8 pr-3 font-mono text-xs text-[#f3f4f6] placeholder:font-sans placeholder:text-[#717887] transition hover:border-white/[0.14] focus:border-[#26b5a4] disabled:opacity-50"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={busy || repoInput.trim().length === 0}
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#13161d] px-3.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.18] hover:bg-[#191d26] hover:text-[#f3f4f6] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {isFetchingGitHub ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#26b5a4]" />
+                  <span>{t.welcome.githubFetching}</span>
+                </>
+              ) : (
+                <span>{t.welcome.githubButton}</span>
+              )}
+            </button>
+          </form>
+
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-2 text-xs">
+            <span className="text-[#9ca3af]">{t.welcome.examplesLabel}:</span>
             <button
               type="button"
               disabled={busy}
               onClick={() => onLoadDemo('npm')}
-              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#12151c] px-2.5 py-1.5 text-xs font-medium text-[#f4f5f7] transition hover:border-white/[0.16] hover:bg-[#181c26] disabled:opacity-50"
+              className="inline-flex h-7 items-center rounded-[6px] border border-white/[0.08] bg-[#0e1015] px-2.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.16] hover:bg-[#191d26] hover:text-[#f3f4f6] disabled:opacity-50"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#f43f5e]" />
-              <span>npm Vulnerable API</span>
+              {t.welcome.exampleNpm}
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => onLoadDemo('pnpm')}
-              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#12151c] px-2.5 py-1.5 text-xs font-medium text-[#f4f5f7] transition hover:border-white/[0.16] hover:bg-[#181c26] disabled:opacity-50"
+              className="inline-flex h-7 items-center rounded-[6px] border border-white/[0.08] bg-[#0e1015] px-2.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.16] hover:bg-[#191d26] hover:text-[#f3f4f6] disabled:opacity-50"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#2dd4bf]" />
-              <span>pnpm v9 Workspace</span>
+              {t.welcome.examplePnpm}
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => onLoadDemo('cargo')}
-              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#12151c] px-2.5 py-1.5 text-xs font-medium text-[#f4f5f7] transition hover:border-white/[0.16] hover:bg-[#181c26] disabled:opacity-50"
+              className="inline-flex h-7 items-center rounded-[6px] border border-white/[0.08] bg-[#0e1015] px-2.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.16] hover:bg-[#191d26] hover:text-[#f3f4f6] disabled:opacity-50"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#eab308]" />
-              <span>Rust Cargo.lock</span>
+              {t.welcome.exampleCargo}
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={onOpenDiffDemo}
-              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#12151c] px-2.5 py-1.5 text-xs font-medium text-[#9ca3af] transition hover:border-white/[0.16] hover:text-[#f4f5f7] disabled:opacity-50"
+              className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-white/[0.08] bg-[#0e1015] px-2.5 text-xs font-medium text-[#9ca3af] transition hover:border-white/[0.16] hover:bg-[#191d26] hover:text-[#f3f4f6] disabled:opacity-50"
             >
               <GitCompareArrows className="h-3.5 w-3.5" />
-              <span>PR Lockfile Diff</span>
+              <span>{t.welcome.exampleDiff}</span>
             </button>
-
-            <button
-              type="button"
-              onClick={onOpenCommandPalette}
-              className="ml-auto hidden items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#0d0f14] px-2 py-1 font-mono text-[11px] text-[#9ca3af] transition hover:border-white/[0.16] hover:text-[#f4f5f7] sm:inline-flex"
-            >
-              <Command className="h-3 w-3" />
-              <span>K</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Right 5 columns: Interactive Live Miniature Optical Attack-Path Diagram */}
-        <div className="lg:col-span-5">
-          <div className="surface-grain hairline-top overflow-hidden rounded-xl border border-white/[0.08] bg-[#0d0f14]">
-            <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-2.5">
-              <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b7280]">
-                Fixture Attack-Path Preview
-              </span>
-              <span className="font-mono text-[10px] text-[#9ca3af]">
-                npm · lockfileVersion 3
-              </span>
-            </div>
-
-            {/* Interactive SVG + Node Path Chain */}
-            <div className="relative px-4 py-4">
-              <div className="relative space-y-2.5">
-                {/* Animated SVG trace line behind the nodes */}
-                <svg
-                  className="pointer-events-none absolute left-[19px] top-4 h-[calc(100%-2rem)] w-4"
-                  viewBox="0 0 16 180"
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                >
-                  <line
-                    x1="8"
-                    y1="0"
-                    x2="8"
-                    y2="180"
-                    stroke="rgba(255,255,255,0.1)"
-                    strokeWidth="1.5"
-                  />
-                  <line
-                    x1="8"
-                    y1="0"
-                    x2="8"
-                    y2="180"
-                    stroke="#2dd4bf"
-                    strokeWidth="1.5"
-                    className="animate-lp-dash"
-                  />
-                </svg>
-
-                {PREVIEW_NODES.map((node, idx) => {
-                  const isSelected = node.id === activePreviewNode.id;
-                  return (
-                    <button
-                      key={node.id}
-                      type="button"
-                      onClick={() => setActivePreviewId(node.id)}
-                      className={`relative flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition ${
-                        isSelected
-                          ? 'border-white/[0.16] bg-[#181c26]'
-                          : 'border-white/[0.06] bg-[#12151c] hover:border-white/[0.12]'
-                      }`}
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span
-                          className={`relative z-10 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[9px] font-mono tabular ${
-                            node.isTarget
-                              ? 'border-[#f43f5e]/50 bg-[#181c26] text-[#fda4af]'
-                              : isSelected
-                                ? 'border-[#2dd4bf]/60 bg-[#181c26] text-[#2dd4bf]'
-                                : 'border-white/[0.16] bg-[#0d0f14] text-[#9ca3af]'
-                          }`}
-                        >
-                          {idx}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="truncate font-mono text-xs font-medium text-[#f4f5f7]">
-                              {node.name}
-                            </span>
-                            <span className="font-mono text-[11px] text-[#6b7280] tabular">
-                              @{node.version}
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-[#6b7280]">
-                            {node.depthLabel}
-                          </p>
-                        </div>
-                      </div>
-
-                      {node.isTarget ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#f43f5e]/25 bg-[#f43f5e]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#fda4af]">
-                          <ShieldAlert className="h-3 w-3" />
-                          <span>Target</span>
-                        </span>
-                      ) : (
-                        <span className="shrink-0 font-mono text-[10px] text-[#6b7280]">
-                          {node.license}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Tiny Live Inspection Readout */}
-              <div className="mt-3 rounded-lg border border-white/[0.08] bg-[#12151c] p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-medium text-[#f4f5f7]">
-                    {activePreviewNode.name}@{activePreviewNode.version}
-                  </span>
-                  <span className="font-mono text-[10px] text-[#2dd4bf]">
-                    {activePreviewNode.depthLabel}
-                  </span>
-                </div>
-                <p className="mt-1 text-[11px] text-[#9ca3af]">
-                  {activePreviewNode.advisoryNote}
-                </p>
-                <p className="mt-1 truncate font-mono text-[10px] text-[#6b7280]">
-                  {activePreviewNode.sha512Prefix}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between border-t border-white/[0.08] bg-[#12151c]/70 px-4 py-2.5">
-              <span className="text-[11px] text-[#6b7280]">
-                Click nodes to inspect fixture path
-              </span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onLoadDemo('npm')}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#f4f5f7] px-3 py-1.5 text-xs font-semibold text-[#08090c] transition hover:bg-white disabled:opacity-50"
-              >
-                <span>Launch Interactive Demo</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
           </div>
         </div>
       </div>
 
-      {/* Slim Bottom Technical Capability Strip */}
-      <div className="grid grid-cols-1 divide-y divide-white/[0.08] border-t border-white/[0.08] pt-4 sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
-        <div className="py-2 sm:pr-4 lg:py-0">
-          <p className="font-mono text-xs font-medium text-[#f4f5f7]">
-            100% Web Worker Parsing
-          </p>
-          <p className="mt-0.5 text-[11px] text-[#6b7280]">
-            Zero lockfile upload · deterministic BFS &amp; chokepoints
-          </p>
-        </div>
-        <div className="py-2 sm:px-4 lg:py-0">
-          <p className="font-mono text-xs font-medium text-[#f4f5f7]">
-            FIRST CVSS v3.1 Roundup
-          </p>
-          <p className="mt-0.5 text-[11px] text-[#6b7280]">
-            Integer-scaled scoring + Union-Find OSV alias dedupe
+      {/* Lower Half: How It Works + Privacy Guarantee */}
+      <div
+        aria-label={t.welcome.howItWorksAria}
+        className="w-full border-t border-white/[0.08] pt-8 lg:pt-10"
+      >
+        <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+          <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[#f3f4f6]">
+            {t.welcome.howItWorksTitle}
+          </h2>
+          <p className="hidden items-center gap-1.5 text-xs text-[#9ca3af] lg:inline-flex">
+            <Lock className="h-3.5 w-3.5 text-[#26b5a4]" />
+            <span>{t.welcome.privacyLine}</span>
           </p>
         </div>
-        <div className="py-2 sm:pr-4 lg:px-4 lg:py-0">
-          <p className="font-mono text-xs font-medium text-[#f4f5f7]">
-            BSI §8.1.14 SBOM / VEX Split
-          </p>
-          <p className="mt-0.5 text-[11px] text-[#6b7280]">
-            Clean CycloneDX 1.6 SBOM + linked standalone VEX JSON
-          </p>
+
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          {steps.map((step) => {
+            const Icon = step.icon;
+            return (
+              <div
+                key={step.index}
+                className="flex flex-col rounded-[8px] border border-white/[0.08] bg-[#0e1015] p-4"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-[6px] border border-white/[0.08] bg-[#13161d] text-[#9ca3af]">
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <span className="font-mono text-[11px] tabular text-[#717887]">
+                    {step.index}
+                  </span>
+                </div>
+                <h3 className="mt-3.5 text-sm font-medium text-[#f3f4f6]">
+                  {step.title}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#9ca3af]">
+                  {step.description}
+                </p>
+              </div>
+            );
+          })}
         </div>
-        <div className="py-2 sm:pl-4 lg:py-0">
-          <p className="font-mono text-xs font-medium text-[#f4f5f7]">
-            Node 22+ CLI Gate
-          </p>
-          <p className="mt-0.5 text-[11px] text-[#6b7280]">
-            Shared pure core for CI severity thresholds
-          </p>
-        </div>
+
+        <p className="mt-5 flex items-start gap-2 text-xs leading-relaxed text-[#9ca3af] lg:hidden">
+          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#26b5a4]" />
+          <span>{t.welcome.privacyLine}</span>
+        </p>
       </div>
     </section>
   );

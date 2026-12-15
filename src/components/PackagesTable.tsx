@@ -23,11 +23,9 @@ import type {
   PackageNode,
   VulnerabilityFinding,
 } from '../core/types';
-import {
-  getHighestSeverity,
-  SEVERITY_META,
-  SEVERITY_RANK,
-} from './uiHelpers';
+import { useT } from '../i18n';
+import { Badge, severityToBadgeTone } from './Badge';
+import { getHighestSeverity, SEVERITY_RANK } from './uiHelpers';
 
 type TableFilter =
   | 'all'
@@ -69,8 +67,8 @@ function matchesDepthBucket(depth: number, bucket: DepthBucket): boolean {
   return depth >= 4;
 }
 
-function formatChecksumLabel(checksumOther?: string): string {
-  if (!checksumOther) return 'Missing';
+function formatChecksumLabel(checksumOther: string | undefined, otherLabel: string, missingLabel: string): string {
+  if (!checksumOther) return missingLabel;
   const trimmed = checksumOther.trim();
   if (trimmed.startsWith('sha256:') || trimmed.startsWith('sha256-')) {
     return 'SHA-256';
@@ -80,7 +78,7 @@ function formatChecksumLabel(checksumOther?: string): string {
   }
   if (/^[a-fA-F0-9]{64}$/.test(trimmed)) return 'SHA-256';
   if (/^[a-fA-F0-9]{40}$/.test(trimmed)) return 'SHA-1';
-  return trimmed.split(':')[0]?.toUpperCase() || 'Other';
+  return trimmed.split(':')[0]?.toUpperCase() || otherLabel;
 }
 
 function hasValidSha512(node: PackageNode): boolean {
@@ -100,6 +98,7 @@ export function PackagesTable({
   onSelectNode,
   onFocusNodeInGraph,
 }: PackagesTableProps) {
+  const { t } = useT();
   const [filter, setFilter] = useState<TableFilter>('all');
   const [depthFilter, setDepthFilter] = useState<DepthBucket | null>(null);
   const [search, setSearch] = useState('');
@@ -160,13 +159,9 @@ export function PackagesTable({
       else unreachable++;
 
       if (r.node.isDirect) direct++;
-      if (hasValidSha512(r.node)) {
-        sha512++;
-      } else if (r.node.checksumOther?.trim()) {
-        otherHash++;
-      } else {
-        missingHash++;
-      }
+      if (hasValidSha512(r.node)) sha512++;
+      else if (r.node.checksumOther?.trim()) otherHash++;
+      else missingHash++;
       if (r.node.license?.trim()) licensed++;
       if (r.findings.length > 0) vulnerable++;
       if (r.isDuplicate) duplicates++;
@@ -222,11 +217,9 @@ export function PackagesTable({
       if (filter === 'vulnerable' && r.findings.length === 0) return false;
       if (filter === 'missing-sha512' && hasValidSha512(r.node)) return false;
       if (filter === 'duplicates' && !r.isDuplicate) return false;
-
       if (depthFilter && !matchesDepthBucket(r.node.depth, depthFilter)) {
         return false;
       }
-
       if (q.length > 0) {
         const hay =
           `${r.node.name} ${r.node.version} ${r.node.id} ${r.node.license ?? ''}`.toLowerCase();
@@ -297,9 +290,7 @@ export function PackagesTable({
   useEffect(() => {
     if (!selectedNodeId) return;
     const rowEl = rowRefs.current.get(selectedNodeId);
-    if (rowEl) {
-      rowEl.scrollIntoView({ block: 'nearest' });
-    }
+    if (rowEl) rowEl.scrollIntoView({ block: 'nearest' });
   }, [selectedNodeId]);
 
   const handleExplorerKeyDown = useCallback(
@@ -323,23 +314,17 @@ export function PackagesTable({
           ? filteredAndSorted.findIndex((r) => r.node.id === selectedNodeId)
           : -1;
 
-        let nextIdx: number;
-        if (e.key === 'ArrowDown') {
-          nextIdx =
-            currentIdx < 0
+        const nextIdx =
+          e.key === 'ArrowDown'
+            ? currentIdx < 0
               ? 0
-              : Math.min(filteredAndSorted.length - 1, currentIdx + 1);
-        } else {
-          nextIdx =
-            currentIdx < 0
+              : Math.min(filteredAndSorted.length - 1, currentIdx + 1)
+            : currentIdx < 0
               ? filteredAndSorted.length - 1
               : Math.max(0, currentIdx - 1);
-        }
 
         const nextRow = filteredAndSorted[nextIdx];
-        if (nextRow) {
-          onSelectNode(nextRow.node.id);
-        }
+        if (nextRow) onSelectNode(nextRow.node.id);
       } else if (e.key === 'Enter') {
         if (target?.tagName === 'BUTTON' || target?.tagName === 'A') return;
         const activeRow =
@@ -358,29 +343,29 @@ export function PackagesTable({
   return (
     <div
       ref={explorerRef}
-      tabIndex={0}
+      tabIndex={-1}
       onKeyDown={handleExplorerKeyDown}
-      aria-label="Package explorer and chokepoints table"
-      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#08090c] text-[#f4f5f7] focus:outline-none"
+      aria-label={t.table.containerAria}
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-[8px] border border-white/[0.08] bg-[#0e1015] text-[#f3f4f6] focus:outline-none"
     >
-      {/* Interactive SVG Distribution Strip */}
+      {/* Distribution Strip */}
       <section
-        aria-label="Supply chain depth and integrity distribution"
-        className="grid shrink-0 grid-cols-1 border-b border-white/[0.08] bg-[#0d0f14] lg:grid-cols-12 lg:divide-x lg:divide-white/[0.08]"
+        aria-label={t.table.summaryAria}
+        className="grid shrink-0 grid-cols-1 border-b border-white/[0.08] bg-[#0e1015] lg:grid-cols-12 lg:divide-x lg:divide-white/[0.08]"
       >
-        {/* Left Half: Interactive SVG Depth Histogram */}
-        <div className="px-3 py-2.5 sm:px-4 lg:col-span-6">
+        {/* Depth Histogram */}
+        <div className="px-4 py-3 lg:col-span-6">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#6b7280]">
-                Depth Distribution
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-medium text-[#d1d5db]">
+                {t.table.depthTitle}
               </span>
-              <span className="font-mono text-[10px] tabular text-[#9ca3af]">
-                max D{metrics.maxDepth}
+              <span className="text-[11px] text-[#717887] tabular">
+                {t.table.maxDepth(metrics.maxDepth)}
               </span>
               {distribution.unreachable > 0 && (
-                <span className="font-mono text-[10px] tabular text-[#6b7280]">
-                  · {distribution.unreachable} unlinked
+                <span className="text-[11px] text-[#717887] tabular">
+                  · {distribution.unreachable} {t.common.unlinked}
                 </span>
               )}
             </div>
@@ -388,14 +373,14 @@ export function PackagesTable({
               <button
                 type="button"
                 onClick={() => setDepthFilter(null)}
-                className="inline-flex items-center gap-1 font-mono text-[10px] text-[#2dd4bf] transition hover:text-[#f4f5f7]"
+                className="inline-flex items-center gap-1 rounded-[4px] text-[11px] font-medium text-[#62d4c5] transition hover:text-[#f3f4f6]"
               >
-                <span>Filtering D{depthFilter}</span>
+                <span>{t.table.filteringDepth(depthFilter)}</span>
                 <X className="h-3 w-3" />
               </button>
             ) : (
-              <span className="hidden font-mono text-[10px] text-[#6b7280] sm:inline">
-                Click bar to filter depth
+              <span className="hidden text-[11px] text-[#717887] sm:inline">
+                {t.table.clickBarHint}
               </span>
             )}
           </div>
@@ -403,10 +388,9 @@ export function PackagesTable({
           <svg
             viewBox="0 0 400 74"
             role="img"
-            aria-label="Dependency depth histogram bars for D1, D2, D3, and D4+"
+            aria-label={t.table.histogramAria}
             className="h-[74px] w-full select-none"
           >
-            {/* Baseline rule */}
             <line
               x1="0"
               y1="54"
@@ -442,7 +426,11 @@ export function PackagesTable({
                   role="button"
                   tabIndex={0}
                   aria-pressed={isActive}
-                  aria-label={`Filter depth ${bucket.label}: ${bucket.count} packages (${pct}%)`}
+                  aria-label={t.table.histogramBarAria(
+                    bucket.label,
+                    bucket.count,
+                    pct,
+                  )}
                   onClick={() => toggleDepthBucket(bucket.key)}
                   onKeyDown={(ev) => {
                     if (ev.key === 'Enter' || ev.key === ' ') {
@@ -450,20 +438,18 @@ export function PackagesTable({
                       toggleDepthBucket(bucket.key);
                     }
                   }}
-                  className="cursor-pointer focus:outline-none"
+                  className="cursor-pointer"
                 >
-                  {/* Full clickable hit zone */}
                   <rect
                     x={x}
                     y={0}
                     width={slotWidth}
                     height={74}
-                    rx={3}
+                    rx={4}
                     fill={
-                      isActive ? 'rgba(45, 212, 191, 0.06)' : 'transparent'
+                      isActive ? 'rgba(38, 181, 164, 0.08)' : 'transparent'
                     }
                   />
-                  {/* Background track */}
                   <rect
                     x={x + 4}
                     y={16}
@@ -472,7 +458,6 @@ export function PackagesTable({
                     rx={2}
                     fill="rgba(255,255,255,0.03)"
                   />
-                  {/* Bar */}
                   <rect
                     x={x + 4}
                     y={y}
@@ -481,17 +466,16 @@ export function PackagesTable({
                     rx={2}
                     fill={
                       isActive
-                        ? '#2dd4bf'
+                        ? '#26b5a4'
                         : bucket.count > 0
-                          ? 'rgba(244,245,247,0.22)'
+                          ? 'rgba(243,244,246,0.22)'
                           : 'rgba(255,255,255,0.06)'
                     }
                   />
-                  {/* Top tabular count */}
                   <text
                     x={x + 4}
                     y={11}
-                    fill={isActive ? '#2dd4bf' : '#9ca3af'}
+                    fill={isActive ? '#62d4c5' : '#9ca3af'}
                     fontSize="10"
                     fontFamily="var(--font-mono)"
                     style={{ fontVariantNumeric: 'tabular-nums' }}
@@ -502,19 +486,18 @@ export function PackagesTable({
                     x={x + slotWidth - 4}
                     y={11}
                     textAnchor="end"
-                    fill="#6b7280"
+                    fill="#717887"
                     fontSize="9"
                     fontFamily="var(--font-mono)"
                     style={{ fontVariantNumeric: 'tabular-nums' }}
                   >
                     {pct}%
                   </text>
-                  {/* Bottom axis label */}
                   <text
                     x={x + slotWidth / 2}
                     y={68}
                     textAnchor="middle"
-                    fill={isActive ? '#2dd4bf' : '#9ca3af'}
+                    fill={isActive ? '#62d4c5' : '#9ca3af'}
                     fontSize="10"
                     fontWeight={isActive ? 600 : 500}
                     fontFamily="var(--font-mono)"
@@ -527,87 +510,85 @@ export function PackagesTable({
           </svg>
         </div>
 
-        {/* Right Half: Supply Chain Posture Bars */}
-        <div className="border-t border-white/[0.08] px-3 py-2.5 sm:px-4 lg:col-span-6 lg:border-t-0">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#6b7280]">
-              Supply Chain Posture
+        {/* Integrity Overview */}
+        <div className="border-t border-white/[0.08] px-4 py-3 lg:col-span-6 lg:border-t-0">
+          <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-[#d1d5db]">
+              {t.table.overviewTitle}
             </span>
-            <span className="font-mono text-[10px] tabular text-[#9ca3af]">
-              {distribution.total} total packages
+            <span className="text-[11px] text-[#717887] tabular">
+              {t.table.totalPackages(distribution.total)}
             </span>
           </div>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {/* Direct vs Transitive */}
             <button
               type="button"
               onClick={() => toggleFacet('direct')}
-              className={`group flex flex-col gap-1 border px-2.5 py-1.5 text-left transition ${
+              className={`group flex flex-col gap-1.5 rounded-[6px] border px-3 py-2 text-left transition ${
                 filter === 'direct'
-                  ? 'border-[#2dd4bf]/50 bg-[#2dd4bf]/[0.06]'
-                  : 'border-white/[0.06] bg-[#12151c] hover:border-white/[0.15]'
+                  ? 'border-[#26b5a4]/45 bg-[#26b5a4]/[0.06]'
+                  : 'border-white/[0.08] bg-[#13161d] hover:border-white/[0.15]'
               }`}
             >
               <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-[#9ca3af] group-hover:text-[#f4f5f7]">
-                  Direct / Transitive
+                <span className="text-[#9ca3af] group-hover:text-[#f3f4f6]">
+                  {t.table.directTransitive}
                 </span>
-                <span className="font-mono tabular text-[#f4f5f7]">
+                <span className="font-mono text-[#f3f4f6] tabular">
                   {distribution.direct}
-                  <span className="text-[#6b7280]">
+                  <span className="text-[#717887]">
                     /{distribution.transitive}
                   </span>
                 </span>
               </div>
-              <div className="flex h-1.5 w-full overflow-hidden bg-white/[0.06]">
+              <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
                 <div
-                  className="h-full bg-[#2dd4bf] transition-all duration-300"
+                  className="h-full bg-[#26b5a4] transition-all duration-300"
                   style={{ width: `${distribution.directPct}%` }}
                 />
               </div>
             </button>
 
-            {/* SHA-512 Integrity */}
             <button
               type="button"
               onClick={() => toggleFacet('missing-sha512')}
-              className={`group flex flex-col gap-1 border px-2.5 py-1.5 text-left transition ${
+              className={`group flex flex-col gap-1.5 rounded-[6px] border px-3 py-2 text-left transition ${
                 filter === 'missing-sha512'
-                  ? 'border-[#2dd4bf]/50 bg-[#2dd4bf]/[0.06]'
-                  : 'border-white/[0.06] bg-[#12151c] hover:border-white/[0.15]'
+                  ? 'border-[#26b5a4]/45 bg-[#26b5a4]/[0.06]'
+                  : 'border-white/[0.08] bg-[#13161d] hover:border-white/[0.15]'
               }`}
             >
               <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-[#9ca3af] group-hover:text-[#f4f5f7]">
-                  SHA-512 Integrity
+                <span className="text-[#9ca3af] group-hover:text-[#f3f4f6]">
+                  {t.table.sha512Integrity}
                 </span>
-                <span className="font-mono tabular text-[#f4f5f7]">
+                <span className="font-mono text-[#f3f4f6] tabular">
                   {distribution.sha512Pct}%
                   {distribution.nonSha512 > 0 && (
-                    <span className="ml-1 text-[10px] text-[#eab308]">
-                      ({distribution.nonSha512} gap)
+                    <span className="ml-1 font-sans text-[10px] text-[#e8be6b]">
+                      ({t.table.gapCount(distribution.nonSha512)})
                     </span>
                   )}
                 </span>
               </div>
-              <div className="flex h-1.5 w-full overflow-hidden bg-white/[0.06]">
+              <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
                 {distribution.total > 0 && (
                   <>
                     <div
-                      className="h-full bg-[#34d399] transition-all duration-300"
+                      className="h-full bg-[#26b5a4] transition-all duration-300"
                       style={{
                         width: `${(distribution.sha512 / distribution.total) * 100}%`,
                       }}
                     />
                     <div
-                      className="h-full bg-[#eab308] transition-all duration-300"
+                      className="h-full bg-[#d99b26] transition-all duration-300"
                       style={{
                         width: `${(distribution.otherHash / distribution.total) * 100}%`,
                       }}
                     />
                     <div
-                      className="h-full bg-[#f43f5e]/60 transition-all duration-300"
+                      className="h-full bg-[#dc4c64]/75 transition-all duration-300"
                       style={{
                         width: `${(distribution.missingHash / distribution.total) * 100}%`,
                       }}
@@ -617,42 +598,40 @@ export function PackagesTable({
               </div>
             </button>
 
-            {/* SPDX License Coverage */}
-            <div className="flex flex-col gap-1 border border-white/[0.06] bg-[#12151c] px-2.5 py-1.5">
+            <div className="flex flex-col gap-1.5 rounded-[6px] border border-white/[0.08] bg-[#13161d] px-3 py-2">
               <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-[#9ca3af]">SPDX License</span>
-                <span className="font-mono tabular text-[#f4f5f7]">
+                <span className="text-[#9ca3af]">{t.table.spdxLicense}</span>
+                <span className="font-mono text-[#f3f4f6] tabular">
                   {distribution.licensePct}%
-                  <span className="ml-1 text-[10px] text-[#6b7280]">
+                  <span className="ml-1 text-[10px] text-[#717887]">
                     ({distribution.licensed}/{distribution.total})
                   </span>
                 </span>
               </div>
-              <div className="flex h-1.5 w-full overflow-hidden bg-white/[0.06]">
+              <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
                 <div
-                  className="h-full bg-[#38bdf8] transition-all duration-300"
+                  className="h-full bg-[#f3f4f6]/45 transition-all duration-300"
                   style={{ width: `${distribution.licensePct}%` }}
                 />
               </div>
             </div>
 
-            {/* Vulns & Duplicates Quick Toggles */}
-            <div className="grid grid-cols-2 divide-x divide-white/[0.06] border border-white/[0.06] bg-[#12151c]">
+            <div className="grid grid-cols-2 divide-x divide-white/[0.08] overflow-hidden rounded-[6px] border border-white/[0.08] bg-[#13161d]">
               <button
                 type="button"
                 onClick={() => toggleFacet('vulnerable')}
-                className={`flex items-center justify-between px-2.5 py-1.5 text-[11px] transition ${
+                className={`flex items-center justify-between px-3 py-2 text-[11px] transition ${
                   filter === 'vulnerable'
-                    ? 'bg-[#f43f5e]/12 text-[#fda4af]'
-                    : 'text-[#9ca3af] hover:bg-[#181c26] hover:text-[#f4f5f7]'
+                    ? 'bg-[#dc4c64]/10 text-[#f18f9f]'
+                    : 'text-[#9ca3af] hover:bg-[#191d26] hover:text-[#f3f4f6]'
                 }`}
               >
-                <span>Vuln pkgs</span>
+                <span>{t.table.vulnerableLabel}</span>
                 <span
                   className={`font-mono font-semibold tabular ${
                     distribution.vulnerable > 0
-                      ? 'text-[#f43f5e]'
-                      : 'text-[#6b7280]'
+                      ? 'text-[#f18f9f]'
+                      : 'text-[#717887]'
                   }`}
                 >
                   {distribution.vulnerable}
@@ -661,18 +640,18 @@ export function PackagesTable({
               <button
                 type="button"
                 onClick={() => toggleFacet('duplicates')}
-                className={`flex items-center justify-between px-2.5 py-1.5 text-[11px] transition ${
+                className={`flex items-center justify-between px-3 py-2 text-[11px] transition ${
                   filter === 'duplicates'
-                    ? 'bg-[#eab308]/12 text-[#fde047]'
-                    : 'text-[#9ca3af] hover:bg-[#181c26] hover:text-[#f4f5f7]'
+                    ? 'bg-[#d99b26]/10 text-[#e8be6b]'
+                    : 'text-[#9ca3af] hover:bg-[#191d26] hover:text-[#f3f4f6]'
                 }`}
               >
-                <span>Duplicates</span>
+                <span>{t.table.duplicatesLabel}</span>
                 <span
                   className={`font-mono font-semibold tabular ${
                     distribution.duplicates > 0
-                      ? 'text-[#eab308]'
-                      : 'text-[#6b7280]'
+                      ? 'text-[#e8be6b]'
+                      : 'text-[#717887]'
                   }`}
                 >
                   {distribution.duplicates}
@@ -683,37 +662,37 @@ export function PackagesTable({
         </div>
       </section>
 
-      {/* Compact Sticky Filter Bar */}
-      <div className="flex shrink-0 flex-col gap-2 border-b border-white/[0.08] bg-[#0d0f14]/95 px-3 py-2 sm:px-4 lg:flex-row lg:items-center lg:justify-between">
+      {/* Filter Bar */}
+      <div className="flex shrink-0 flex-col gap-2 border-b border-white/[0.08] bg-[#0e1015] px-4 py-2.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-1.5">
           <FilterButton
             active={filter === 'all'}
             onClick={() => setFilter('all')}
-            label="All"
+            label={t.common.all}
             count={filterCounts.all}
           />
           <FilterButton
             active={filter === 'direct'}
             onClick={() => toggleFacet('direct')}
-            label="Direct"
+            label={t.common.direct}
             count={filterCounts.direct}
           />
           <FilterButton
             active={filter === 'vulnerable'}
             onClick={() => toggleFacet('vulnerable')}
-            label="Vulnerable"
+            label={t.table.vulnerableLabel}
             count={filterCounts.vulnerable}
           />
           <FilterButton
             active={filter === 'missing-sha512'}
             onClick={() => toggleFacet('missing-sha512')}
-            label="Missing SHA-512"
+            label={t.table.filterMissingSha}
             count={filterCounts['missing-sha512']}
           />
           <FilterButton
             active={filter === 'duplicates'}
             onClick={() => toggleFacet('duplicates')}
-            label="Duplicates"
+            label={t.table.duplicatesLabel}
             count={filterCounts.duplicates}
           />
 
@@ -721,43 +700,44 @@ export function PackagesTable({
             <button
               type="button"
               onClick={() => setDepthFilter(null)}
-              className="inline-flex items-center gap-1 rounded border border-[#2dd4bf]/40 bg-[#2dd4bf]/10 px-2 py-0.5 font-mono text-[11px] text-[#2dd4bf] transition hover:bg-[#2dd4bf]/20"
+              className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-[#26b5a4]/35 bg-[#26b5a4]/10 px-2 text-xs text-[#62d4c5] transition hover:bg-[#26b5a4]/18"
             >
-              <span>Depth: D{depthFilter}</span>
+              <span>{t.table.depthChip(depthFilter)}</span>
               <X className="h-3 w-3" />
             </button>
           )}
         </div>
 
         <div className="flex items-center gap-3">
-          <span className="hidden items-center gap-1.5 font-mono text-[10px] text-[#6b7280] xl:inline-flex">
-            <kbd className="rounded border border-white/[0.12] bg-[#12151c] px-1 py-0.5 text-[10px] text-[#9ca3af]">
+          <span className="hidden items-center gap-1.5 text-[11px] text-[#717887] xl:inline-flex">
+            <kbd className="rounded-[4px] border border-white/[0.1] bg-[#13161d] px-1 py-0.5 font-mono text-[10px] leading-none text-[#9ca3af]">
               ↑↓
             </kbd>
-            <span>navigate</span>
+            <span>{t.table.keyNavigate}</span>
             <span>·</span>
-            <kbd className="rounded border border-white/[0.12] bg-[#12151c] px-1 py-0.5 text-[10px] text-[#9ca3af]">
+            <kbd className="rounded-[4px] border border-white/[0.1] bg-[#13161d] px-1 py-0.5 font-mono text-[10px] leading-none text-[#9ca3af]">
               Enter
             </kbd>
-            <span>inspect</span>
+            <span>{t.table.keyInspect}</span>
           </span>
 
           <div className="relative w-full min-w-[200px] lg:w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6b7280]" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#717887]" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search packages, PURL..."
-              aria-label="Search packages table"
-              className="w-full rounded-md border border-white/[0.08] bg-[#08090c] py-1.5 pl-8 pr-7 font-mono text-xs text-[#f4f5f7] placeholder:text-[#6b7280] focus:border-[#2dd4bf]/60 focus:outline-none"
+              placeholder={t.table.searchPlaceholder}
+              aria-label={t.table.searchAria}
+              data-focus-ring="inset"
+              className="h-7 w-full rounded-[6px] border border-white/[0.08] bg-[#090a0d] pl-8 pr-7 font-mono text-xs text-[#f3f4f6] placeholder:font-sans placeholder:text-[#717887] focus:border-[#26b5a4]"
             />
             {search.length > 0 && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                aria-label="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6b7280] hover:text-[#f4f5f7]"
+                aria-label={t.table.searchClearAria}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-[4px] text-[#717887] hover:text-[#f3f4f6]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -766,55 +746,57 @@ export function PackagesTable({
         </div>
       </div>
 
-      {/* High-Density Linear-Grade Table */}
-      <div className="min-h-0 flex-1 overflow-auto">
+      {/* Table */}
+      <div className="min-h-0 flex-1 overflow-auto bg-[#090a0d]">
         <table className="w-full min-w-[820px] border-collapse text-left text-xs">
-          <thead className="sticky top-0 z-10 border-b border-white/[0.08] bg-[#0d0f14] text-[10px] font-medium uppercase tracking-[0.06em] text-[#6b7280]">
+          <thead className="sticky top-0 z-10 border-b border-white/[0.08] bg-[#0e1015] text-[11px] font-medium text-[#9ca3af]">
             <tr>
               <SortableHeader
-                label="Package"
+                label={t.table.colPackage}
                 sortKey="name"
                 activeKey={sortKey}
                 direction={sortDir}
                 onSort={toggleSort}
               />
               <SortableHeader
-                label="Depth"
+                label={t.table.colDepth}
                 sortKey="depth"
                 activeKey={sortKey}
                 direction={sortDir}
                 onSort={toggleSort}
               />
               <SortableHeader
-                label="Blast Radius"
+                label={t.table.colDependents}
                 sortKey="transitiveDependents"
                 activeKey={sortKey}
                 direction={sortDir}
                 onSort={toggleSort}
               />
               <SortableHeader
-                label="Direct Parents"
+                label={t.table.colDirectParents}
                 sortKey="directDependents"
                 activeKey={sortKey}
                 direction={sortDir}
                 onSort={toggleSort}
               />
               <SortableHeader
-                label="Vulnerabilities"
+                label={t.table.colVulnerabilities}
                 sortKey="vulnCount"
                 activeKey={sortKey}
                 direction={sortDir}
                 onSort={toggleSort}
               />
               <SortableHeader
-                label="Integrity"
+                label={t.table.colIntegrity}
                 sortKey="sha512"
                 activeKey={sortKey}
                 direction={sortDir}
                 onSort={toggleSort}
               />
-              <th className="px-3 py-2 font-medium">License</th>
-              <th className="px-3 py-2 text-right font-medium">Graph</th>
+              <th className="px-3 py-2 font-medium">{t.table.colLicense}</th>
+              <th className="px-3 py-2 text-right font-medium">
+                {t.table.colGraph}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-white/[0.06]">
@@ -824,7 +806,7 @@ export function PackagesTable({
                   colSpan={8}
                   className="px-4 py-12 text-center text-xs text-[#9ca3af]"
                 >
-                  No packages match the selected filters.
+                  {t.table.emptyFiltered}
                 </td>
               </tr>
             ) : (
@@ -850,91 +832,80 @@ export function PackagesTable({
                     aria-selected={isSelected}
                     className={`cursor-pointer transition-colors ${
                       isSelected
-                        ? 'bg-[#2dd4bf]/[0.07] shadow-[inset_2px_0_0_0_#2dd4bf]'
-                        : 'hover:bg-[#12151c]'
+                        ? 'bg-[#26b5a4]/[0.07] shadow-[inset_2px_0_0_0_#26b5a4]'
+                        : 'hover:bg-[#13161d]'
                     }`}
                   >
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium text-[#f4f5f7]">
+                        <span className="font-mono font-medium text-[#f3f4f6]">
                           {row.node.name}
                         </span>
-                        <span className="font-mono text-[11px] tabular text-[#9ca3af]">
+                        <span className="font-mono text-[11px] text-[#9ca3af] tabular">
                           {row.node.version}
                         </span>
                         {row.node.isDirect && (
-                          <span className="rounded border border-[#2dd4bf]/25 bg-[#2dd4bf]/10 px-1 py-0.2 font-mono text-[9px] uppercase text-[#2dd4bf]">
-                            direct
-                          </span>
+                          <Badge tone="accent">{t.common.direct}</Badge>
                         )}
                         {row.node.isDev && (
-                          <span className="rounded border border-white/[0.08] bg-white/[0.04] px-1 py-0.2 font-mono text-[9px] uppercase text-[#9ca3af]">
-                            dev
-                          </span>
+                          <Badge tone="neutral">{t.common.dev}</Badge>
                         )}
                         {row.isDuplicate && (
-                          <span className="rounded border border-[#eab308]/25 bg-[#eab308]/10 px-1 py-0.2 font-mono text-[9px] uppercase text-[#fde047]">
-                            dup
-                          </span>
+                          <Badge tone="warning">{t.common.dup}</Badge>
                         )}
                         {row.node.isLocal && (
-                          <span className="rounded border border-[#38bdf8]/25 bg-[#38bdf8]/10 px-1 py-0.2 font-mono text-[9px] uppercase text-[#7dd3fc]">
-                            local
-                          </span>
+                          <Badge tone="neutral">{t.common.local}</Badge>
                         )}
                       </div>
-                      <div className="mt-0.5 max-w-[340px] truncate font-mono text-[10px] text-[#6b7280]">
+                      <div className="mt-0.5 max-w-[340px] truncate font-mono text-[10px] text-[#717887]">
                         {row.node.id}
                       </div>
                     </td>
 
-                    <td className="px-3 py-2 font-mono text-[11px] tabular text-[#9ca3af]">
+                    <td className="px-3 py-2 font-mono text-[11px] text-[#9ca3af] tabular">
                       {row.node.depth > 0 ? (
                         <span
                           className={
                             row.node.depth === 1
-                              ? 'text-[#2dd4bf]'
+                              ? 'text-[#62d4c5]'
                               : 'text-[#d1d5db]'
                           }
                         >
                           D{row.node.depth}
                         </span>
                       ) : (
-                        <span className="text-[#6b7280]">—</span>
+                        <span className="text-[#717887]">—</span>
                       )}
                     </td>
 
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-2">
-                        <span className="w-7 font-mono text-[11px] font-semibold tabular text-[#f4f5f7]">
+                        <span className="w-7 font-mono text-[11px] font-medium text-[#f3f4f6] tabular">
                           {row.transitiveDependents}
                         </span>
-                        <div className="h-1 w-14 overflow-hidden bg-white/[0.06]">
+                        <div className="h-1 w-14 overflow-hidden rounded-full bg-white/[0.06]">
                           <div
-                            className="h-full bg-[#f4f5f7]/45"
+                            className="h-full bg-[#f3f4f6]/40"
                             style={{ width: `${blastPct}%` }}
                           />
                         </div>
                       </div>
                     </td>
 
-                    <td className="px-3 py-2 font-mono text-[11px] tabular text-[#9ca3af]">
+                    <td className="px-3 py-2 font-mono text-[11px] text-[#9ca3af] tabular">
                       {row.directDependents}
                     </td>
 
                     <td className="px-3 py-2">
                       {row.findings.length > 0 && highest ? (
-                        <span
-                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular ${SEVERITY_META[highest].pillClass}`}
-                        >
+                        <Badge tone={severityToBadgeTone(highest)} mono>
                           <ShieldAlert className="h-3 w-3 shrink-0" />
                           <span>
-                            {SEVERITY_META[highest].shortLabel} ·{' '}
-                            {row.findings.length}
+                            {t.severityShort[highest]} · {row.findings.length}
                           </span>
-                        </span>
+                        </Badge>
                       ) : (
-                        <span className="font-mono text-[11px] tabular text-[#6b7280]">
+                        <span className="font-mono text-[11px] text-[#717887] tabular">
                           0
                         </span>
                       )}
@@ -942,21 +913,25 @@ export function PackagesTable({
 
                     <td className="px-3 py-2">
                       {shaOk ? (
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#34d399]">
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                          <span>SHA-512</span>
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#d1d5db]">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#26b5a4]" />
+                          <span className="font-mono">SHA-512</span>
                         </span>
                       ) : row.node.checksumOther?.trim() ? (
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#eab308]">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#e8be6b]">
                           <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-                          <span>
-                            {formatChecksumLabel(row.node.checksumOther)}
+                          <span className="font-mono">
+                            {formatChecksumLabel(
+                              row.node.checksumOther,
+                              t.common.other,
+                              t.common.missing,
+                            )}
                           </span>
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#fda4af]">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#f18f9f]">
                           <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-                          <span>Missing</span>
+                          <span>{t.common.missing}</span>
                         </span>
                       )}
                     </td>
@@ -967,7 +942,7 @@ export function PackagesTable({
                           {row.node.license}
                         </span>
                       ) : (
-                        <span className="text-[#6b7280]">—</span>
+                        <span className="text-[#717887]">—</span>
                       )}
                     </td>
 
@@ -978,10 +953,10 @@ export function PackagesTable({
                           e.stopPropagation();
                           onFocusNodeInGraph(row.node.id);
                         }}
-                        title={`Focus ${row.node.name} in Supply Chain Graph`}
-                        className="inline-flex items-center gap-1 rounded border border-white/[0.08] bg-[#12151c] px-2 py-1 font-mono text-[10px] text-[#d1d5db] transition hover:border-white/[0.2] hover:bg-[#181c26] hover:text-[#f4f5f7]"
+                        title={t.table.focusInGraphTitle(row.node.name)}
+                        className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-white/[0.08] bg-[#13161d] px-2 text-[11px] font-medium text-[#d1d5db] transition hover:border-white/[0.16] hover:bg-[#191d26] hover:text-[#f3f4f6]"
                       >
-                        <span>Graph</span>
+                        <span>{t.table.graphButton}</span>
                         <ArrowRight className="h-3 w-3" />
                       </button>
                     </td>
@@ -1011,15 +986,15 @@ function FilterButton({
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-medium transition ${
+      aria-pressed={active}
+      className={`inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs font-medium transition ${
         active
-          ? 'border-white/[0.22] bg-[#181c26] text-[#f4f5f7]'
-          : 'border-white/[0.08] bg-[#12151c] text-[#9ca3af] hover:border-white/[0.16] hover:text-[#f4f5f7]'
+          ? 'border-white/[0.18] bg-[#191d26] text-[#f3f4f6]'
+          : 'border-white/[0.08] bg-[#13161d] text-[#9ca3af] hover:border-white/[0.15] hover:text-[#f3f4f6]'
       }`}
     >
-      {active && <span className="h-1.5 w-1.5 rounded-full bg-[#2dd4bf]" />}
       <span>{label}</span>
-      <span className="font-mono text-[10px] tabular text-[#6b7280]">
+      <span className="font-mono text-[10px] text-[#717887] tabular">
         {count}
       </span>
     </button>
@@ -1046,17 +1021,17 @@ function SortableHeader({
       <button
         type="button"
         onClick={() => onSort(sortKey)}
-        className="inline-flex items-center gap-1 text-left transition hover:text-[#f4f5f7]"
+        className="inline-flex items-center gap-1 rounded-[4px] text-left transition hover:text-[#f3f4f6]"
       >
         <span>{label}</span>
         {isActive ? (
           direction === 'asc' ? (
-            <ArrowUp className="h-3 w-3 text-[#2dd4bf]" />
+            <ArrowUp className="h-3 w-3 text-[#26b5a4]" />
           ) : (
-            <ArrowDown className="h-3 w-3 text-[#2dd4bf]" />
+            <ArrowDown className="h-3 w-3 text-[#26b5a4]" />
           )
         ) : (
-          <ArrowUpDown className="h-3 w-3 text-[#4b5563]" />
+          <ArrowUpDown className="h-3 w-3 text-[#525866]" />
         )}
       </button>
     </th>

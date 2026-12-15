@@ -8,7 +8,6 @@ import {
 } from 'react';
 import {
   Check,
-  CheckCircle2,
   ChevronRight,
   Copy,
   Download,
@@ -22,6 +21,8 @@ import {
   exportCycloneDxSbom,
   exportCycloneDxVex,
 } from '../core/compliance/cyclonedxExporter';
+import { useT } from '../i18n';
+import { Badge } from './Badge';
 import {
   copyTextToClipboard,
   getHighestSeverity,
@@ -175,7 +176,7 @@ function highlightSearchText(
     parts.push(
       <mark
         key={keyIdx++}
-        className="rounded-[2px] bg-[#eab308]/30 px-0.5 text-[#fef08a]"
+        className="rounded-[2px] bg-[#d99b26]/30 px-0.5 text-[#f3f4f6]"
       >
         {text.slice(hit, hit + queryLower.length)}
       </mark>,
@@ -185,8 +186,7 @@ function highlightSearchText(
   return <>{parts}</>;
 }
 
-const JSON_LINE_RE =
-  /^(\s*)(?:("(?:[^"\\]|\\.)*")(\s*:\s*))?(.*)$/;
+const JSON_LINE_RE = /^(\s*)(?:("(?:[^"\\]|\\.)*")(\s*:\s*))?(.*)$/;
 
 function renderHighlightedJsonLine(
   line: string,
@@ -209,21 +209,21 @@ function renderHighlightedJsonLine(
     const trailingComma = trimmed.endsWith(',') ? ',' : '';
     const core = trailingComma ? trimmed.slice(0, -1) : trimmed;
 
-    let valueClass = 'text-[#6b7280]';
+    let valueClass = 'text-[#626977]';
     if (core.startsWith('"') && core.endsWith('"')) {
-      valueClass = isBsiProp ? 'text-[#2dd4bf]' : 'text-[#a7f3d0]';
+      valueClass = isBsiProp ? 'text-[#62d4c5]' : 'text-[#9aa7b8]';
     } else if (/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(core)) {
-      valueClass = 'text-[#fcd34d]';
+      valueClass = 'text-[#e5e7eb]';
     } else if (core === 'true' || core === 'false' || core === 'null') {
-      valueClass = 'text-[#f9a8d4]';
+      valueClass = 'text-[#9ca3af]';
     } else if (core === '{' || core === '}' || core === '[' || core === ']') {
-      valueClass = 'text-[#6b7280]';
+      valueClass = 'text-[#626977]';
     }
 
     valueNode = (
       <>
         {highlightSearchText(core, queryLower, valueClass)}
-        {trailingComma && <span className="text-[#6b7280]">,</span>}
+        {trailingComma && <span className="text-[#626977]">,</span>}
       </>
     );
   }
@@ -233,8 +233,8 @@ function renderHighlightedJsonLine(
       <span>{indent}</span>
       {keyToken && (
         <>
-          {highlightSearchText(keyToken, queryLower, 'text-[#93c5fd]')}
-          <span className="text-[#6b7280]">{colonToken}</span>
+          {highlightSearchText(keyToken, queryLower, 'text-[#d5dbe3]')}
+          <span className="text-[#626977]">{colonToken}</span>
         </>
       )}
       {valueNode}
@@ -245,6 +245,9 @@ function renderHighlightedJsonLine(
 interface JsonPaneProps {
   title: string;
   subtitle: string;
+  linesLabel: string;
+  locateLabel: string;
+  jumpTitle: (ref: string) => string;
   lines: string[];
   searchQueryLower: string;
   activeRange: LineBlockRange | null;
@@ -257,6 +260,9 @@ interface JsonPaneProps {
 function JsonCodePane({
   title,
   subtitle,
+  linesLabel,
+  locateLabel,
+  jumpTitle,
   lines,
   searchQueryLower,
   activeRange,
@@ -318,27 +324,21 @@ function JsonCodePane({
   const visibleSlice = lines.slice(startIdx, endIdx);
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#08090c]">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0d0f14] px-3 py-2">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#090a0d]">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0e1015] px-3.5 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="font-display text-xs font-semibold text-[#f4f5f7]">
-            {title}
-          </span>
-          <span className="truncate font-mono text-[10px] text-[#6b7280]">
-            {subtitle}
-          </span>
+          <span className="text-xs font-semibold text-[#f3f4f6]">{title}</span>
+          <span className="truncate text-[11px] text-[#717887]">{subtitle}</span>
         </div>
-        <span className="shrink-0 font-mono text-[10px] tabular text-[#6b7280]">
-          {lines.length} lines
+        <span className="shrink-0 text-[11px] text-[#717887] tabular">
+          {linesLabel}
         </span>
       </div>
 
       <div
         ref={scrollRef}
         onScroll={(e) => {
-          if (shouldVirtualize) {
-            setScrollTop(e.currentTarget.scrollTop);
-          }
+          if (shouldVirtualize) setScrollTop(e.currentTarget.scrollTop);
         }}
         className="min-h-0 flex-1 overflow-auto font-mono text-[11px] leading-5"
       >
@@ -379,26 +379,22 @@ function JsonCodePane({
                       ? () => onClickRef(clickableRef)
                       : undefined
                   }
-                  title={
-                    clickableRef
-                      ? `Jump to ${clickableRef} in SBOM`
-                      : undefined
-                  }
+                  title={clickableRef ? jumpTitle(clickableRef) : undefined}
                   className={`flex h-5 items-center whitespace-pre pr-4 ${
                     isActiveBlock
-                      ? 'border-l-2 border-[#2dd4bf] bg-[#2dd4bf]/[0.09]'
+                      ? 'border-l-2 border-[#26b5a4] bg-[#26b5a4]/[0.09]'
                       : isBsiProp
-                        ? 'border-l-2 border-[#2dd4bf]/60 bg-[#2dd4bf]/[0.04]'
+                        ? 'border-l-2 border-[#26b5a4]/50 bg-[#26b5a4]/[0.04]'
                         : hasSearchHit
-                          ? 'border-l-2 border-[#eab308]/60 bg-[#eab308]/[0.06]'
+                          ? 'border-l-2 border-[#d99b26]/60 bg-[#d99b26]/[0.07]'
                           : 'border-l-2 border-transparent hover:bg-white/[0.02]'
-                  } ${clickableRef ? 'cursor-pointer hover:bg-[#2dd4bf]/[0.12]' : ''}`}
+                  } ${clickableRef ? 'cursor-pointer hover:bg-[#26b5a4]/[0.12]' : ''}`}
                 >
                   <span
                     className={`w-12 shrink-0 select-none pr-3 text-right text-[10px] tabular ${
                       isRefLine
-                        ? 'font-semibold text-[#2dd4bf]'
-                        : 'text-[#4b5563]'
+                        ? 'font-semibold text-[#62d4c5]'
+                        : 'text-[#4e5563]'
                     }`}
                   >
                     {lineIdx + 1}
@@ -411,9 +407,9 @@ function JsonCodePane({
                     )}
                   </code>
                   {clickableRef && (
-                    <span className="ml-3 inline-flex items-center gap-0.5 rounded border border-[#2dd4bf]/30 bg-[#2dd4bf]/10 px-1.5 py-0 font-mono text-[9px] text-[#2dd4bf]">
+                    <span className="ml-3 inline-flex h-4 items-center gap-1 rounded-[4px] border border-[#26b5a4]/30 bg-[#26b5a4]/10 px-1.5 font-sans text-[10px] font-medium leading-none text-[#62d4c5]">
                       <Link2 className="h-2.5 w-2.5" />
-                      <span>Locate in SBOM</span>
+                      <span>{locateLabel}</span>
                     </span>
                   )}
                 </div>
@@ -435,6 +431,7 @@ export function SbomVexStudio({
   onDownloadVex,
   onNotify,
 }: SbomVexStudioProps) {
+  const { t } = useT();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeBomRef, setActiveBomRef] = useState<string | null>(null);
   const [jumpNonce, setJumpNonce] = useState(0);
@@ -448,7 +445,7 @@ export function SbomVexStudio({
       sbomSerial: createSessionSerial(),
       vexSerial: createSessionSerial(),
     }),
-    // Intentionally reset per graph instance so typing creator doesn't flicker UUIDs
+    // Intentionally reset per graph instance so typing creator does not flicker UUIDs
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [graph],
   );
@@ -517,29 +514,20 @@ export function SbomVexStudio({
   }, [queryLower]);
 
   const crossLinkPills = useMemo(() => {
-    if (findings.length > 0) {
-      const grouped = new Map<
-        string,
-        { purl: string; label: string; findings: VulnerabilityFinding[] }
-      >();
-      const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
-      for (const f of findings) {
-        const node = nodeMap.get(f.packagePurl);
-        const label = node ? `${node.name}@${node.version}` : f.packagePurl;
-        const existing = grouped.get(f.packagePurl);
-        if (existing) {
-          existing.findings.push(f);
-        } else {
-          grouped.set(f.packagePurl, {
-            purl: f.packagePurl,
-            label,
-            findings: [f],
-          });
-        }
-      }
-      return Array.from(grouped.values());
+    if (findings.length === 0) return [];
+    const grouped = new Map<
+      string,
+      { purl: string; label: string; findings: VulnerabilityFinding[] }
+    >();
+    const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
+    for (const f of findings) {
+      const node = nodeMap.get(f.packagePurl);
+      const label = node ? `${node.name}@${node.version}` : f.packagePurl;
+      const existing = grouped.get(f.packagePurl);
+      if (existing) existing.findings.push(f);
+      else grouped.set(f.packagePurl, { purl: f.packagePurl, label, findings: [f] });
     }
-    return [];
+    return Array.from(grouped.values());
   }, [findings, graph.nodes]);
 
   const componentQuickRefs = useMemo(() => {
@@ -570,12 +558,8 @@ export function SbomVexStudio({
 
   useEffect(() => {
     if (!activeBomRef) return;
-    if (activeSbomRange) {
-      setSbomScrollLine(activeSbomRange.startLine);
-    }
-    if (activeVexRange) {
-      setVexScrollLine(activeVexRange.startLine);
-    }
+    if (activeSbomRange) setSbomScrollLine(activeSbomRange.startLine);
+    if (activeVexRange) setVexScrollLine(activeVexRange.startLine);
   }, [activeBomRef, activeSbomRange, activeVexRange, jumpNonce]);
 
   const handleNextSearchHit = useCallback(() => {
@@ -597,120 +581,112 @@ export function SbomVexStudio({
         }, 1800);
         onNotify(
           target === 'sbom'
-            ? 'Copied CycloneDX 1.6 SBOM JSON'
-            : 'Copied CycloneDX 1.6 VEX JSON',
+            ? t.studio.copiedSbomTitle
+            : t.studio.copiedVexTitle,
           target === 'sbom'
-            ? `${graph.nodes.length} components · 'vulnerabilities' omitted per §8.1.14`
-            : `${findings.length} advisories linked via bom-ref`,
+            ? t.studio.copiedSbomDetail(graph.nodes.length)
+            : t.studio.copiedVexDetail(findings.length),
           'success',
         );
       } else {
         onNotify(
-          'Clipboard copy unavailable',
-          'Use the Download button to export the JSON file.',
+          t.common.clipboardUnavailable,
+          t.studio.copyUnavailableDetail,
           'warning',
         );
       }
     },
-    [findings.length, graph.nodes.length, onNotify, sbomJson, vexJson],
+    [findings.length, graph.nodes.length, onNotify, sbomJson, t, vexJson],
   );
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#08090c] text-[#f4f5f7]">
-      {/* Top Studio Toolbar */}
-      <header className="flex shrink-0 flex-col gap-2.5 border-b border-white/[0.08] bg-[#0d0f14] px-3 py-2.5 sm:px-4">
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-[8px] border border-white/[0.08] bg-[#0e1015] text-[#f3f4f6]">
+      {/* Toolbar */}
+      <header className="flex shrink-0 flex-col gap-2.5 border-b border-white/[0.08] bg-[#0e1015] px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="font-display text-sm font-semibold tracking-tight text-[#f4f5f7]">
-              SBOM / VEX Studio
+            <h1 className="font-display text-sm font-semibold tracking-tight text-[#f3f4f6]">
+              {t.studio.title}
             </h1>
 
-            {/* Live BSI §8.1.14 assertion chip */}
-            <span
-              className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] font-medium ${
-                !sbomHasVulnerabilitiesKey
-                  ? 'border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
-                  : 'border-[#f43f5e]/40 bg-[#f43f5e]/15 text-[#fda4af]'
-              }`}
-            >
+            <Badge tone={!sbomHasVulnerabilitiesKey ? 'accent' : 'danger'} mono>
               <ShieldCheck className="h-3 w-3 shrink-0" />
               <span>
-                {!sbomHasVulnerabilitiesKey ? '✓' : '✕'} &apos;vulnerabilities&apos;
-                in sbom === {String(sbomHasVulnerabilitiesKey)}
+                &apos;vulnerabilities&apos; in sbom ==={' '}
+                {String(sbomHasVulnerabilitiesKey)}
               </span>
-            </span>
+            </Badge>
           </div>
 
-          {/* Copy & Download Actions */}
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => void handleCopy('sbom')}
-              className="inline-flex items-center gap-1 rounded border border-white/[0.1] bg-[#12151c] px-2 py-1 font-mono text-[11px] text-[#d1d5db] transition hover:border-white/[0.2] hover:bg-[#181c26] hover:text-[#f4f5f7]"
+              className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#13161d] px-2.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.18] hover:bg-[#191d26] hover:text-[#f3f4f6]"
             >
               {copiedTarget === 'sbom' ? (
-                <Check className="h-3 w-3 text-[#34d399]" />
+                <Check className="h-3 w-3 text-[#26b5a4]" />
               ) : (
                 <Copy className="h-3 w-3 text-[#9ca3af]" />
               )}
-              <span>Copy SBOM</span>
+              <span>{t.studio.copySbom}</span>
             </button>
 
             <button
               type="button"
               onClick={onDownloadSbom}
-              className="inline-flex items-center gap-1 rounded bg-[#f4f5f7] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#08090c] transition hover:bg-white"
+              className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-[#f3f4f6] px-2.5 text-xs font-semibold text-[#090a0d] transition hover:bg-white"
             >
               <Download className="h-3 w-3" />
-              <span>Download SBOM</span>
+              <span>{t.studio.downloadSbom}</span>
             </button>
 
             <button
               type="button"
               onClick={() => void handleCopy('vex')}
-              className="inline-flex items-center gap-1 rounded border border-white/[0.1] bg-[#12151c] px-2 py-1 font-mono text-[11px] text-[#d1d5db] transition hover:border-white/[0.2] hover:bg-[#181c26] hover:text-[#f4f5f7]"
+              className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#13161d] px-2.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.18] hover:bg-[#191d26] hover:text-[#f3f4f6]"
             >
               {copiedTarget === 'vex' ? (
-                <Check className="h-3 w-3 text-[#34d399]" />
+                <Check className="h-3 w-3 text-[#26b5a4]" />
               ) : (
                 <Copy className="h-3 w-3 text-[#9ca3af]" />
               )}
-              <span>Copy VEX</span>
+              <span>{t.studio.copyVex}</span>
             </button>
 
             <button
               type="button"
               onClick={onDownloadVex}
-              className="inline-flex items-center gap-1 rounded border border-white/[0.12] bg-[#12151c] px-2.5 py-1 font-mono text-[11px] font-medium text-[#f4f5f7] transition hover:border-white/[0.22] hover:bg-[#181c26]"
+              className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#13161d] px-2.5 text-xs font-medium text-[#d1d5db] transition hover:border-white/[0.18] hover:bg-[#191d26] hover:text-[#f3f4f6]"
             >
-              <Download className="h-3 w-3 text-[#eab308]" />
-              <span>Download VEX</span>
+              <Download className="h-3 w-3 text-[#9ca3af]" />
+              <span>{t.studio.downloadVex}</span>
             </button>
           </div>
         </div>
 
-        {/* Synced SBOM-Creator & Search Row */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-md">
             <label
               htmlFor="studio-sbom-creator"
-              className="shrink-0 font-mono text-[10px] uppercase tracking-[0.06em] text-[#9ca3af]"
+              className="shrink-0 text-xs font-medium text-[#9ca3af]"
             >
-              SBOM-Creator
+              {t.studio.creatorLabel}
             </label>
             <input
               id="studio-sbom-creator"
               type="text"
               value={sbomCreator}
               onChange={(e) => onChangeSbomCreator(e.target.value)}
-              placeholder="security@example.org (updates metadata.authors live)"
-              className="min-w-0 flex-1 rounded border border-white/[0.1] bg-[#08090c] px-2.5 py-1 font-mono text-[11px] text-[#f4f5f7] placeholder:text-[#6b7280] focus:border-[#2dd4bf]/60 focus:outline-none"
+              placeholder={t.studio.creatorPlaceholder}
+              data-focus-ring="inset"
+              className="h-7 min-w-0 flex-1 rounded-[6px] border border-white/[0.1] bg-[#090a0d] px-2.5 font-mono text-xs text-[#f3f4f6] placeholder:font-sans placeholder:text-[#717887] focus:border-[#26b5a4]"
             />
           </div>
 
           <div className="flex items-center gap-2">
             <div className="relative min-w-0 flex-1 sm:w-64">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6b7280]" />
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#717887]" />
               <input
                 type="search"
                 value={searchQuery}
@@ -721,16 +697,17 @@ export function SbomVexStudio({
                     handleNextSearchHit();
                   }
                 }}
-                placeholder="Filter / highlight JSON..."
-                aria-label="Search SBOM and VEX JSON"
-                className="w-full rounded border border-white/[0.1] bg-[#08090c] py-1 pl-8 pr-7 font-mono text-[11px] text-[#f4f5f7] placeholder:text-[#6b7280] focus:border-[#2dd4bf]/60 focus:outline-none"
+                placeholder={t.studio.searchPlaceholder}
+                aria-label={t.studio.searchAria}
+                data-focus-ring="inset"
+                className="h-7 w-full rounded-[6px] border border-white/[0.1] bg-[#090a0d] pl-8 pr-7 font-mono text-xs text-[#f3f4f6] placeholder:font-sans placeholder:text-[#717887] focus:border-[#26b5a4]"
               />
               {searchQuery.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  aria-label="Clear JSON search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6b7280] hover:text-[#f4f5f7]"
+                  aria-label={t.studio.searchClearAria}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-[4px] text-[#717887] hover:text-[#f3f4f6]"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -742,11 +719,11 @@ export function SbomVexStudio({
                 type="button"
                 onClick={handleNextSearchHit}
                 disabled={sbomSearchHits.length === 0}
-                className="inline-flex shrink-0 items-center gap-1 rounded border border-white/[0.1] bg-[#12151c] px-2 py-1 font-mono text-[10px] tabular text-[#d1d5db] transition hover:border-white/[0.2] disabled:opacity-45"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] border border-white/[0.1] bg-[#13161d] px-2 text-xs text-[#d1d5db] transition hover:border-white/[0.18] disabled:opacity-45 tabular"
               >
-                <span>{totalSearchHits} hits</span>
+                <span>{t.studio.hitsCount(totalSearchHits)}</span>
                 {sbomSearchHits.length > 0 && (
-                  <ChevronRight className="h-3 w-3 text-[#2dd4bf]" />
+                  <ChevronRight className="h-3 w-3 text-[#26b5a4]" />
                 )}
               </button>
             )}
@@ -754,17 +731,17 @@ export function SbomVexStudio({
         </div>
       </header>
 
-      {/* Interactive bom-ref Cross-Link Bar */}
+      {/* Cross-Link Bar */}
       <section
-        aria-label="Interactive bom-ref cross-link bar"
-        className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-white/[0.08] bg-[#08090c] px-3 py-2 sm:px-4"
+        aria-label={t.studio.crossLinkAria}
+        className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-white/[0.08] bg-[#090a0d] px-4 py-2"
       >
-        <div className="mr-1 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.06em] text-[#9ca3af]">
-          <Link2 className="h-3.5 w-3.5 text-[#2dd4bf]" />
+        <div className="mr-1 flex items-center gap-1.5 text-[11px] font-medium text-[#9ca3af]">
+          <Link2 className="h-3.5 w-3.5 text-[#717887]" />
           <span>
             {crossLinkPills.length > 0
-              ? 'VEX affects[].ref → SBOM bom-ref'
-              : 'Component bom-ref jump'}
+              ? t.studio.crossLinkVex
+              : t.studio.crossLinkComponents}
           </span>
         </div>
 
@@ -778,10 +755,10 @@ export function SbomVexStudio({
                 key={group.purl}
                 type="button"
                 onClick={() => jumpToBomRef(group.purl)}
-                className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] transition ${
+                className={`inline-flex h-6 items-center gap-1.5 rounded-[4px] border px-2 font-mono text-[10px] transition ${
                   isActive
-                    ? 'border-[#2dd4bf]/60 bg-[#2dd4bf]/12 text-[#f4f5f7]'
-                    : 'border-white/[0.08] bg-[#12151c] text-[#d1d5db] hover:border-white/[0.2] hover:bg-[#181c26]'
+                    ? 'border-[#26b5a4]/50 bg-[#26b5a4]/10 text-[#f3f4f6]'
+                    : 'border-white/[0.08] bg-[#13161d] text-[#d1d5db] hover:border-white/[0.16] hover:bg-[#191d26]'
                 }`}
               >
                 {highest && (
@@ -795,8 +772,8 @@ export function SbomVexStudio({
                     +{group.findings.length - 1}
                   </span>
                 )}
-                <span className="text-[#6b7280]">→</span>
-                <span className="max-w-[160px] truncate text-[#2dd4bf]">
+                <span className="text-[#717887]">→</span>
+                <span className="max-w-[160px] truncate text-[#62d4c5]">
                   {group.label}
                 </span>
               </button>
@@ -811,21 +788,18 @@ export function SbomVexStudio({
                   key={node.id}
                   type="button"
                   onClick={() => jumpToBomRef(node.id)}
-                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[10px] transition ${
+                  className={`inline-flex h-6 items-center rounded-[4px] border px-2 font-mono text-[10px] transition ${
                     isActive
-                      ? 'border-[#2dd4bf]/60 bg-[#2dd4bf]/12 text-[#f4f5f7]'
-                      : 'border-white/[0.08] bg-[#12151c] text-[#9ca3af] hover:border-white/[0.2] hover:text-[#f4f5f7]'
+                      ? 'border-[#26b5a4]/50 bg-[#26b5a4]/10 text-[#f3f4f6]'
+                      : 'border-white/[0.08] bg-[#13161d] text-[#9ca3af] hover:border-white/[0.16] hover:text-[#f3f4f6]'
                   }`}
                 >
-                  <CheckCircle2 className="h-2.5 w-2.5 text-[#2dd4bf]" />
-                  <span>
-                    {node.name}@{node.version}
-                  </span>
+                  {node.name}@{node.version}
                 </button>
               );
             })}
-            <span className="font-mono text-[10px] text-[#6b7280]">
-              · 0 VEX entries (run OSV Scan to populate affects[].ref links)
+            <span className="text-[11px] text-[#717887]">
+              · {t.studio.noVexHint}
             </span>
           </>
         )}
@@ -834,41 +808,41 @@ export function SbomVexStudio({
           <button
             type="button"
             onClick={() => setActiveBomRef(null)}
-            className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-[#9ca3af] hover:text-[#f4f5f7]"
+            className="ml-auto inline-flex items-center gap-1 rounded-[4px] text-[11px] text-[#9ca3af] hover:text-[#f3f4f6]"
           >
-            <span>Clear focus</span>
+            <span>{t.studio.clearFocus}</span>
             <X className="h-3 w-3" />
           </button>
         )}
       </section>
 
-      {/* Mobile Pane Switcher (<lg) */}
-      <div className="grid shrink-0 grid-cols-2 divide-x divide-white/[0.08] border-b border-white/[0.08] bg-[#0d0f14] lg:hidden">
+      {/* Mobile Pane Switcher */}
+      <div className="grid shrink-0 grid-cols-2 divide-x divide-white/[0.08] border-b border-white/[0.08] bg-[#0e1015] lg:hidden">
         <button
           type="button"
           onClick={() => setMobilePane('sbom')}
-          className={`py-2 font-mono text-[11px] font-medium transition ${
+          className={`py-2 text-xs font-medium transition ${
             mobilePane === 'sbom'
-              ? 'border-b-2 border-[#2dd4bf] bg-[#12151c] text-[#f4f5f7]'
+              ? 'border-b-2 border-[#26b5a4] bg-[#13161d] text-[#f3f4f6]'
               : 'text-[#9ca3af]'
           }`}
         >
-          SBOM · CycloneDX 1.6
+          {t.studio.mobileSbom}
         </button>
         <button
           type="button"
           onClick={() => setMobilePane('vex')}
-          className={`py-2 font-mono text-[11px] font-medium transition ${
+          className={`py-2 text-xs font-medium transition ${
             mobilePane === 'vex'
-              ? 'border-b-2 border-[#2dd4bf] bg-[#12151c] text-[#f4f5f7]'
+              ? 'border-b-2 border-[#26b5a4] bg-[#13161d] text-[#f3f4f6]'
               : 'text-[#9ca3af]'
           }`}
         >
-          Separate VEX ({findings.length})
+          {t.studio.mobileVex(findings.length)}
         </button>
       </div>
 
-      {/* Split-Pane Live JSON Viewers */}
+      {/* Split-Pane JSON Viewers */}
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-2 lg:divide-x lg:divide-white/[0.08]">
         <div
           className={`min-h-0 overflow-hidden ${
@@ -876,8 +850,11 @@ export function SbomVexStudio({
           }`}
         >
           <JsonCodePane
-            title="CycloneDX 1.6 SBOM"
-            subtitle={`${graph.nodes.length} components · 0 vulnerabilities`}
+            title={t.studio.sbomPaneTitle}
+            subtitle={t.studio.sbomPaneSubtitle(graph.nodes.length)}
+            linesLabel={t.studio.linesCount(sbomLines.length)}
+            locateLabel={t.studio.locateInSbom}
+            jumpTitle={t.studio.jumpToRefTitle}
             lines={sbomLines}
             searchQueryLower={queryLower}
             activeRange={activeSbomRange}
@@ -892,8 +869,11 @@ export function SbomVexStudio({
           }`}
         >
           <JsonCodePane
-            title="Separate CycloneDX 1.6 VEX (§8.1.14)"
-            subtitle={`${findings.length} advisories · click affects[].ref to locate in SBOM`}
+            title={t.studio.vexPaneTitle}
+            subtitle={t.studio.vexPaneSubtitle(findings.length)}
+            linesLabel={t.studio.linesCount(vexLines.length)}
+            locateLabel={t.studio.locateInSbom}
+            jumpTitle={t.studio.jumpToRefTitle}
             lines={vexLines}
             searchQueryLower={queryLower}
             activeRange={activeVexRange}
